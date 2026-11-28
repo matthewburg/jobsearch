@@ -12,7 +12,8 @@ Status: in daily use on a real search. What isn't done yet is in [Still to build
 2. **Researches and scores them** against your profile. Claude reads each posting, looks up the company, checks for ghost listings, and writes a report card: score, why it fits, concerns, pay versus your range, and resume advice.
 3. **Shows a local report** (http://127.0.0.1:8765) with sorting, filters, and a tracker (interested → applied → interviewing …). Dismissing a job asks for a reason, and the reasons tune later scoring.
 4. **Keeps a paper trail** of every status change, which you can use for unemployment work-search logs.
-5. **Drafts a tailored resume** for every job you mark Interested, from your experience bank, with notes on what changed, the gaps, and how to apply. You revise drafts by talking to Claude, and every correction is remembered and applied to all of them. *(Cover letters are next.)*
+5. **Drafts a tailored resume** for every job you mark Interested, from your experience bank, with notes on what changed, the gaps, and how to apply (including the posted pay band for your location). Before you see a draft, three independent reviewers read it (a hiring manager for that role, a recruiter, and your advocate, who knows your history) and Claude revises once from what holds up. You revise drafts by talking to Claude, and every correction is remembered and applied to all of them. Cover letters you write with Claude render to a matching PDF.
+6. **Learns your taste.** Mark jobs Interested, Reviewed (looked, undecided), or Dismissed with a reason. After a couple of weeks Claude checks the scores against your marks and proposes scoring rules for you to approve.
 
 You work with all of this by talking to Claude; see "How you work with the person" in [CLAUDE.md](CLAUDE.md).
 
@@ -81,20 +82,21 @@ Each profile file says what goes in it and how Claude uses it. The guide is [tem
 | Recommendations, reviews, kudos | `samples/recommendations/` | Quotable proof, plus how others describe you. |
 | Personal or side projects | `profile/personal-projects.md` | Builder signals that formal history may not show. |
 
-**Then Claude interviews you** to fill in [targets.md](templates/profile/targets.md), [search.md](templates/profile/search.md), and [settings.json](templates/profile/settings.json) (your pay band in numbers, plus private terms). The questions:
+**Then Claude interviews you** to fill in [targets.md](templates/profile/targets.md), [search.md](templates/profile/search.md), and [settings.json](templates/profile/settings.json) (your pay band in numbers, plus private terms). A few questions at a time; the follow-ups in italics are where first answers usually turn out to be incomplete.
 
-1. What's the **highest level** you want, and the lowest you'd take? Manager vs. senior IC?
+1. What's the **highest level** you want, and the lowest you'd take? Manager vs. senior IC? *Who formally reported to you, and whom did you mentor or lead without managing?* (Resumes claim these differently.)
 2. Which **titles** fit, and which adjacent directions are you open to?
-3. Which **domains and industries** do you bring? Any to avoid?
-4. What **size and stage** of company? Startup, growth, enterprise?
-5. Where do you live, what do resumes list, and do you want **remote, hybrid, or onsite**?
-6. **Pay:** what did you make, what's realistic, and what's your floor? Does the floor drop for a great fit, or for a specific company?
-7. **Deal-breakers** (industries, travel, on-call, relocation…)?
-8. What kind of work **lights you up**, beyond your formal background? (Hobbies and side builds count: they're often where the best-fit roles hide.)
-9. **Anything never to mention**: a gap, a short stint, a confidential customer. Claude keeps these out of every document.
-10. **Title or framing decisions**: e.g. which of two titles to show for a role. Write these down once so every resume is consistent.
-11. Which **companies** would you love to work for? (They become the job-board watchlist.)
-12. Which words should **never** show up if you share this kit later (your last name, employers, email)? They go in `private_terms`.
+3. What **work do you want to be doing day to day**? *Building, customer discovery, coaching a team, strategy?* And what work would make you be someone you're not (e.g. pricing and monetization, pure people management)? This ends up being the strongest scoring signal, so it's worth getting right.
+4. Which **domains** do you really bring? *Which part of the industry: the IT side of schools isn't curriculum, and payments infrastructure isn't consumer fintech.* Do you like that industry, or is it just where your experience is? Which new industries are fine, and which do you want to avoid?
+5. **Company:** does size and stage matter, or the team and the work? *Any companies to avoid, and how firmly: never, or "only for a great role"?*
+6. **Location:** where do you live, and what city should resumes list? *Remote, hybrid within commuting distance (which cities?), onsite five days even locally? Relocation?*
+7. **Travel:** *what's the most you'd accept?* (Heavy travel quietly kills roles; it's scored as a cap, not a minus.)
+8. **Pay:** what did you make, what's realistic, and what's your floor? *Does the floor move with fit, or for a specific company? Does a leadership role need to pay more than an IC role to be worth it?*
+9. Any other **deal-breakers** (on-call, a language requirement, an industry)? Deal-breakers cap a job's score, so a strong match elsewhere can't hide them.
+10. **Anything never to mention**: a gap, a short stint, *confidential customers or deals* (you can still describe them without names). Claude keeps these out of every document.
+11. **Credit and framing decisions**: which of two titles to show for a role, *and for your biggest accomplishments, what you conceived, led, or contributed to* (if a colleague led a launch, the resume says you conceived it, not that you launched it). Write these down once so every resume is consistent.
+12. Which **companies** would you love to work for? (They become the job-board watchlist.)
+13. Which words should **never** show up if you share this kit later (your last name, employers, email)? They go in `private_terms`.
 
 Claude then drafts `profile/roles/*.md` and `profile/bullet-bank.md` from your resumes, and you review them. **Too much detail is good.** Tailoring means choosing what to leave out.
 
@@ -181,7 +183,7 @@ Once a manual run looks right:
 
 2. **Daily review by Claude.** In the Claude desktop app, ask Claude to create a scheduled task for the daily review. It's a task running in the kit folder each day a few hours after collection, with the prompt *"Run the daily review in job-finder/PLAYBOOK.md."* Use "Run now" once to approve its tools. Scheduled tasks run while the app is open; a missed one runs when the app next opens.
 
-3. **Resume drafts by Claude.** A second scheduled task, every two hours in the daytime (for example cron `0 8-20/2 * * *`), with the prompt *"Run the resume-drafts task in job-finder/PLAYBOOK.md section 8."* It drafts a tailored resume for each job you mark Interested, and exits at once when there's nothing to do. Needs Step 10 first.
+3. **Resume drafts by Claude.** A second scheduled task, every two hours in the daytime (for example cron `0 8-20/2 * * *`), with the prompt *"Run the resume-drafts task in job-finder/PLAYBOOK.md section 8, including the review round."* It drafts a tailored resume for each job you mark Interested, has three reviewer agents read it, revises once, and exits at once when there's nothing to do. On "Run now", approve the job-finder tools and the Agent tool (the reviewers). Needs Step 10 first.
 
 Claude records each schedule with `setup_mark` (including its cron), so the app's Home page shows when the next collection, review, and drafts run happen.
 
@@ -197,6 +199,10 @@ python -I resume-builder/build.py
 
 It renders your content in every style (Modern, Executive, Classic, Builder) as HTML and PDF, plus `resumes/styles/index.html` to compare them side by side. All styles are single-column and parse-safe. Pick one (it goes in `profile/settings.json` as `resume_style`), settle the content decisions with Claude (headline, summary, title framing, projects, page count), and that becomes the base every tailored resume starts from. Details, and what to expect from generated resumes: [resume-builder/README.md](resume-builder/README.md).
 
+## Step 11: Tune the scoring (after about two weeks)
+
+Once you've marked 20 or more jobs, Claude runs `python -I job-finder/calibrate.py`, which checks whether the scores rank jobs the way you mark them. If they don't (common at first: the generic weights over-reward an exact domain or title match), Claude studies your Interested, Reviewed, and Dismissed piles, drafts a **"Scoring: what my marks show"** section in `targets.md`, and goes over it with you before re-scoring. Old scores are kept, so nothing is lost. The daily review repeats the check every couple of weeks.
+
 ## Sharing a copy
 
 If you change the engine and want to share your version:
@@ -209,6 +215,6 @@ It builds a copy of only the engine (and a zip), and scans every file for your h
 
 ## Still to build
 
-- [ ] **Cover letter drafts**, and DOCX resume output (HTML and PDF are built; tailored drafts are built).
+- [ ] **Automatic cover letter drafts** (letters render to PDF with `resume-builder/cover.py`; drafting them is by request for now), and DOCX resume output.
 - [ ] **Job alert emails** as a source (needs a mail connector).
 - [ ] **A test with a second person's profile**, to catch assumptions that only fit one search.

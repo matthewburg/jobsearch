@@ -117,7 +117,8 @@ class TestPacing(unittest.TestCase):
         g, clock = make_guard(self.tmp)
         for _ in range(SITES["linkedin"].test_per_day):
             hit(g)
-        g2 = Guard(state_dir=Path(self.tmp), clock=clock.time, sleep=clock.sleep,
+        # test_mode explicit: otherwise the guard reads the person's own settings.json
+        g2 = Guard(state_dir=Path(self.tmp), test_mode=True, clock=clock.time, sleep=clock.sleep,
                    now_local=lambda: datetime(2026, 11, 2, 10), log=null_log)
         with self.assertRaisesRegex(GuardRefused, "daily cap"):
             hit(g2)

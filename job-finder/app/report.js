@@ -281,9 +281,13 @@ async function renderHome() {
 window.addEventListener("hashchange", route);
 
 // ---------- Jobs ----------
+// A closed posting has nothing left to apply to: it leaves New and Interested for Expired.
+const isExpired = j => j.live?.state === "closed";
 const JOB_VIEWS = [
-  ["new", "New", j => j.status === "new"],
-  ["interested", "Interested", j => ["interested", "applying"].includes(j.status)],
+  ["new", "New", j => j.status === "new" && !isExpired(j)],
+  ["reviewed", "Reviewed", j => j.status === "reviewed" && !isExpired(j)],
+  ["interested", "Interested", j => ["interested", "applying"].includes(j.status) && !isExpired(j)],
+  ["expired", "Expired", j => ["new", "reviewed", "interested", "applying"].includes(j.status) && isExpired(j)],
   ["applied", "Applied", j => ["applied", "interviewing", "offer"].includes(j.status)],
   ["closed", "Closed", j => ["rejected", "ghosted"].includes(j.status)],
   ["dismissed", "Dismissed", j => j.status === "dismissed"],
@@ -322,15 +326,100 @@ const COVER = { required: ["bad", "Cover letter required"], optional: ["warn", "
   unknown: ["none", "Cover letter: can't tell"] };
 const shortTitle = j => `${j.company} – ${j.title.trim()}`;
 
-async function setStatus(id, status) {
+async function setLive(id, state) {
+  if (state === "closed" && !confirm("Mark this posting closed? It moves to the Expired tab.")) return;
+  await post(`/api/jobs/${id}/live`, { state, how: state === "closed" ? "marked closed by you" : "marked open by you" });
+  await refreshJobs();
+}
+
+// Is the posting still up? Closed, confirmed open, or not confirmed (with when a search last returned it).
+const daysSince = d => d ? Math.round((Date.now() - new Date(d + "T12:00:00")) / 864e5) : null;
+function liveChip(j) {
+  const l = j.live;
+  if (l?.state === "closed")
+    return `<span class="chip bad" title="${esc(l.how)} · checked ${esc(l.checked)}">Posting closed · ${fmtDay(l.closed_on || l.checked)}</span>`;
+  if (CLOSED.includes(j.status)) return "";
+  const ago = daysSince(l?.checked);
+  if (l?.state === "open" && ago <= 7)
+    return `<span class="chip live" title="${esc(l.how)}">Still open · checked ${ago === 0 ? "today" : fmtDay(l.checked)}</span>`;
+  const listed = daysSince(j.last_listed);
+  return listed != null && listed > 7
+    ? `<span class="chip warn" title="Not confirmed open. A search last returned this listing ${fmtDay(j.last_listed)}; check the posting before you put time in.">Not seen since ${fmtDay(j.last_listed)}</span>`
+    : "";
+}
+
+// Marking a job: the card slides out and folds away so it's obvious it left, a toast names the job
+// with an Undo, and status buttons ignore clicks briefly so a second click can't land on the card
+// that just moved up under the mouse.
+const DONE_LABEL = { interested: "Marked interested", reviewed: "Marked reviewed", applied: "Marked applied",
+  dismissed: "Dismissed", new: "Reset to New" };
+let actLockUntil = 0;
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function collapse(el) {
+  if (reducedMotion() || !el.animate) return Promise.resolve();
+  const h = el.offsetHeight, mb = getComputedStyle(el).marginBottom;
+  // A background tab can stall the animation; never let that hold up the list.
+  const timeout = new Promise(r => setTimeout(r, 600));
+  return Promise.race([timeout, el.animate([
+    { height: `${h}px`, marginBottom: mb, opacity: 1, transform: "translateX(0)" },
+    { height: `${h}px`, marginBottom: mb, opacity: 0, transform: "translateX(56px)", offset: 0.45 },
+    { height: "0px", marginBottom: "0px", opacity: 0, transform: "translateX(56px)", borderWidth: "0px" },
+  ], { duration: 420, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }).finished]);
+}
+
+function toast(html, { undo, ms = 6000 } = {}) {
+  let box = $("toasts");
+  if (!box) { box = document.createElement("div"); box.id = "toasts"; box.setAttribute("aria-live", "polite"); document.body.append(box); }
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.innerHTML = `<div class="msg">${html}</div>${undo ? `<button class="btn undo">Undo</button>` : ""}
+    <button class="x" aria-label="Close">×</button><i class="bar" style="animation-duration:${ms}ms"></i>`;
+  const close = () => { if (t.classList.contains("out")) return; t.classList.add("out"); setTimeout(() => t.remove(), 220); };
+  t.querySelector(".bar").addEventListener("animationend", close);  // hovering pauses the bar, and the timer with it
+  t.querySelector(".x").onclick = close;
+  if (undo) t.querySelector(".undo").onclick = async e => { e.target.disabled = true; close(); await undo(); };
+  box.append(t);
+  return close;
+}
+
+async function setStatus(id, status, btn) {
+  if (Date.now() < actLockUntil) return;
+  const j = jobs.find(x => x.id === id);
+  if (!j) return;
   let note = "";
   if (status === "dismissed") {
     const reason = prompt("Why dismiss? (this helps tune future reports)");
     if (reason === null) return;
     note = reason;
   }
-  await post(`/api/jobs/${id}/status`, { status, note });
+  const cardEl = btn?.closest(".card");
+  const prev = { status: j.status, doc: resumeDoc(j)?.status };
+  cardEl?.querySelectorAll("button").forEach(b => b.disabled = true);
+  try { await post(`/api/jobs/${id}/status`, { status, note }); }
+  catch (e) {
+    cardEl?.querySelectorAll("button").forEach(b => b.disabled = false);
+    toast(`Couldn't save that: ${esc(e.message)}`);
+    return;
+  }
+  actLockUntil = Date.now() + 1500;
+  toast(`<b>${DONE_LABEL[status] || status}</b><span>${esc(shortTitle(j))}</span>`,
+    { undo: () => undoStatus(j, status, prev) });
+  const leaves = !JOB_VIEWS.find(v => v[0] === state.view)[2]({ ...j, status });
+  if (cardEl && leaves) await collapse(cardEl);
   await refreshJobs();
+  actLockUntil = Date.now() + 500;  // the next card has just moved into place
+}
+
+async function undoStatus(j, status, prev) {
+  try {
+    await post(`/api/jobs/${j.id}/status`, { status: prev.status, note: `undo: ${status} was a mistake` });
+    // Marking applied also marks the resume sent; put it back how it was.
+    if (status === "applied" && prev.doc && prev.doc !== "sent")
+      await post("/api/documents/status", { job_id: j.id, kind: "resume", status: prev.doc });
+  } catch (e) { toast(`Couldn't undo: ${esc(e.message)}`); return; }
+  await refreshJobs();
+  toast(`<b>Undone</b><span>${esc(shortTitle(j))} is back in ${esc(prev.status)}</span>`, { ms: 3500 });
 }
 
 function filtered() {
@@ -346,6 +435,8 @@ function filtered() {
     pay: (a, b) => mid(b) - mid(a),
     newest: (a, b) => (a.age_days ?? 1e9) - (b.age_days ?? 1e9),
     company: (a, b) => a.company.localeCompare(b.company),
+    // When you last changed its status; never-marked jobs fall back to when they were found.
+    recent: (a, b) => (b.status_changed || b.first_seen || "").localeCompare(a.status_changed || a.first_seen || ""),
   }[state.sort];
   return list.sort(by);
 }
@@ -369,7 +460,8 @@ function renderJobs() {
   const list = filtered();
   $("list").innerHTML = list.length ? list.map(card).join("")
     : `<p class="empty">Nothing matches. Try another tab or clear the filters.</p>`;
-  document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => setStatus(+b.dataset.id, b.dataset.act));
+  document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => setStatus(+b.dataset.id, b.dataset.act, b));
+  document.querySelectorAll("[data-live]").forEach(b => b.onclick = () => setLive(+b.dataset.id, b.dataset.live));
   document.querySelectorAll("[data-co]").forEach(b => b.onclick = () => openCompany(b.dataset.co));
   document.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => openResume(+b.dataset.doc, b.dataset.tab));
 }
@@ -456,8 +548,8 @@ function card(j) {
   const allGaps = profilePending && !gaps.some(g => g.what === "company_profile")
     ? [...gaps, { what: "company_profile", why: MARKED.includes(j.status) ? "you marked this job" : "strong enough score" }] : gaps;
   const hist = (j.events || []).map(e => `<li>${esc(e.at.slice(0, 16).replace("T", " "))} · ${esc(e.kind)}: ${esc(e.detail)}</li>`).join("");
-  const act = (st, label, primary) => j.status === st ? "" :
-    `<button class="btn${primary ? " primary" : ""}" data-act="${st}" data-id="${j.id}">${label}</button>`;
+  const act = (st, label, primary, title) => j.status === st ? "" :
+    `<button class="btn${primary ? " primary" : ""}" data-act="${st}" data-id="${j.id}"${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
   return `<article class="card${CLOSED.includes(j.status) ? " dim" : ""}">
     <div class="main">
       <div style="--c:var(--${sc})">
@@ -469,6 +561,7 @@ function card(j) {
         <div class="co">${esc(j.company)} · ${esc(j.location || "")}</div>
         <div class="chips">
           ${isFresh(j) ? `<span class="chip new">New</span>` : ""}
+          ${liveChip(j)}
           ${a.lean ? `<span class="chip">${esc(a.lean)}</span>` : ""}
           ${a.ai_forward ? `<span class="chip ai">AI-forward</span>` : ""}
           ${allGaps.length ? `<span class="chip todo" title="Still to research: ${esc(allGaps.map(gapLabel).join(", "))}. The next review fills these in.">Research in progress · ${allGaps.length}</span>` : ""}
@@ -506,10 +599,13 @@ function card(j) {
     ${applyLine(j)}
     ${docLine(j)}
     <div class="foot">
-      <div class="links">${srcs} ${j.status !== "new" ? `<span class="status-pill">${esc(j.status)}</span>` : ""}</div>
+      <div class="links">${srcs} ${j.status !== "new" ? `<span class="status-pill">${esc(j.status)}${j.status_changed ? ` · ${esc(when(j.status_changed))}` : ""}</span>` : ""}</div>
       <div class="actions">
         ${profile ? `<button class="btn" data-co="${esc(j.company_key)}">Company one-pager</button>` : ""}
-        ${act("interested", "Interested", true)}${act("applied", "Mark applied")}${act("dismissed", "Dismiss")}${j.status !== "new" ? act("new", "Reset") : ""}
+        ${act("interested", "Interested", true)}${j.status === "new" ? act("reviewed", "Reviewed", false, "Looked at it, not deciding yet: moves it out of New") : ""}${act("applied", "Mark applied")}${act("dismissed", "Dismiss")}${j.status !== "new" ? act("new", "Reset") : ""}
+        ${CLOSED.includes(j.status) || APPLIED.includes(j.status) ? ""
+          : isExpired(j) ? `<button class="btn" data-live="open" data-id="${j.id}" title="It's still up after all">Still open</button>`
+          : `<button class="btn" data-live="closed" data-id="${j.id}" title="The posting is gone: move it to Expired">Posting closed</button>`}
       </div>
     </div>
   </article>`;
@@ -590,7 +686,8 @@ async function renderDocuments() {
   const v = $("view-documents");
   if (!docs) docs = await getJSON("/api/documents");
   const byJob = id => jobs.find(j => j.id === id);
-  const pending = jobs.filter(j => ["interested", "applying"].includes(j.status) && !resumeDoc(j));
+  const WANTED = ["interested", "applying"];
+  const pending = jobs.filter(j => WANTED.includes(j.status) && !isExpired(j) && !resumeDoc(j));
   const s = schedule("drafts_schedule");
   const row = d => {
     const j = byJob(d.job_id);
@@ -600,11 +697,19 @@ async function renderDocuments() {
       <a class="btn" href="/files/${esc(d.path)}/${STYLE}.pdf" target="_blank" rel="noopener">PDF</a></div></div>`;
   };
   const resumes = docs.documents.filter(d => d.kind === "resume");
-  const stateOf = d => { const j = byJob(d.job_id); return j && CLOSED.includes(j.status) ? "closed" : docState(d, j); };
+  // A document follows its job: sent ones stay sent; otherwise a closed posting or a job you're
+  // no longer pursuing (dismissed, rejected, reset to New or Reviewed) moves it to the archive.
+  const stateOf = d => {
+    const j = byJob(d.job_id), st = docState(d, j);
+    if (st === "sent" || !j) return st;
+    if (isExpired(j)) return "expired";
+    return WANTED.includes(j.status) ? st : "dropped";
+  };
   const group = st => resumes.filter(d => stateOf(d) === st);
-  const [ready, review, sent, closed] = ["final", "draft", "sent", "closed"].map(group);
+  const [ready, review, sent, expired, dropped] = ["final", "draft", "sent", "expired", "dropped"].map(group);
   const panel = (title, list, note, empty) => `<div class="panel"><div class="panel-head"><h2>${title}</h2><span class="small muted">${list.length}${note ? ` · ${note}` : ""}</span></div>
       ${list.length ? list.map(row).join("") : `<div class="body muted small">${empty}</div>`}</div>`;
+  const archived = [["Sent with applications", sent], ["Posting closed", expired], ["Jobs you dropped", dropped]].filter(([, l]) => l.length);
   v.innerHTML = `
     ${managed("Claude manages your resumes.",
       `Mark a job <b>Interested</b> and Claude drafts a resume tailored to it${s ? ` (next run ${soon(s.next)})` : " (not scheduled yet: see Setup)"},
@@ -617,9 +722,9 @@ async function renderDocuments() {
         <a class="btn" href="#profile/profile/resume-notes.md">Resume notes</a><a class="btn" href="#profile/profile/resume.json">Edit content</a></div></div></div>
     ${panel("Waiting for your review", review, "drafts", "Nothing to review.")}
     ${panel("Ready to send", ready, "marked final", "None marked final yet. Open a draft and click Mark as final when it's right.")}
-    ${(sent.length || closed.length) ? `<details class="panel archive"><summary class="panel-head"><h2>Archive</h2>
-      <span class="small muted">${sent.length} sent with applications${closed.length ? ` · ${closed.length} for jobs you dropped` : ""} · click to show</span></summary>
-      ${[...sent, ...closed].map(row).join("")}</details>` : ""}
+    ${archived.length ? `<details class="panel archive"><summary class="panel-head"><h2>Archive</h2>
+      <span class="small muted">${archived.map(([t, l]) => `${l.length} ${t.toLowerCase()}`).join(" · ")} · click to show</span></summary>
+      ${archived.map(([t, l]) => `<div class="archive-sub">${t}</div>${l.map(row).join("")}`).join("")}</details>` : ""}
     ${pending.length ? `<div class="panel"><div class="panel-head"><h2>Queued</h2><span class="small muted">${s ? `next run ${soon(s.next)}` : ""}</span></div>
       ${pending.map(j => `<div class="doc"><div><div class="t">${esc(j.title)} · ${esc(j.company)}</div>
         <div class="s">Marked ${esc(j.status)}${j.status_changed ? " " + when(j.status_changed) : ""}</div></div>

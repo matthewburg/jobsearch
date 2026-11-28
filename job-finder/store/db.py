@@ -4,13 +4,15 @@ One row per real job (deduped by company + normalized title), with every source
 that listed it in `sources`. Every status change is kept in `events`, which is
 the paper trail for the tracker and the unemployment work-search log.
 
-Statuses: new, interested, applying, applied, interviewing, offer, rejected,
-ghosted, dismissed.
+Statuses: new, reviewed, interested, applying, applied, interviewing, offer,
+rejected, ghosted, dismissed. "reviewed" means the person looked and hasn't
+decided: it leaves New, stays open, and the event is a record of the review.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -20,9 +22,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "guard"))
 from runlog import RunLog  # noqa: E402
 
-DB_PATH = Path(__file__).resolve().parent.parent / "state" / "jobs.db"
+# JOB_FINDER_DB points a preview or test run at a copy, so its clicks never touch the real tracker.
+DB_PATH = Path(os.environ.get("JOB_FINDER_DB") or Path(__file__).resolve().parent.parent / "state" / "jobs.db")
 
-STATUSES = ("new", "interested", "applying", "applied", "interviewing",
+STATUSES = ("new", "reviewed", "interested", "applying", "applied", "interviewing",
             "offer", "rejected", "ghosted", "dismissed")
 MARKED = ("interested", "applying", "applied", "interviewing", "offer")  # the person picked these
 CLOSED = ("rejected", "ghosted", "dismissed")
@@ -59,7 +62,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     company_info    TEXT,            -- JSON: what they do, size, funding, sentiment
     flags           TEXT,            -- JSON list of red/yellow flags
     gaps            TEXT,            -- JSON list of {what, why}: research still to do; empty = complete
-    apply_info      TEXT             -- JSON: how to apply (cover letter, answers to prepare, notes); collectors/apply.py
+    apply_info      TEXT,            -- JSON: how to apply (cover letter, answers to prepare, notes); collectors/apply.py
+    live            TEXT             -- JSON: is the posting still up? {state: open|closed, checked, how, closed_on}; collectors/liveness.py
 );
 CREATE TABLE IF NOT EXISTS documents (
     id      INTEGER PRIMARY KEY,
@@ -187,6 +191,8 @@ class Store:
             self.db.execute("ALTER TABLE jobs ADD COLUMN gaps TEXT")
         if "apply_info" not in cols:  # databases created before apply details existed
             self.db.execute("ALTER TABLE jobs ADD COLUMN apply_info TEXT")
+        if "live" not in cols:  # databases created before the still-open check existed
+            self.db.execute("ALTER TABLE jobs ADD COLUMN live TEXT")
         self.log = log or RunLog("store")
 
     # ---- writes ----
@@ -244,7 +250,9 @@ class Store:
                 (job_id, s["source"], sid, s.get("url"), s.get("posted_on"), now)).rowcount
             if inserted and not is_new:
                 self.log("dedupe", f"also listed on {s['source']}", job_id=job_id)
-            if s["source"] != "company":  # the employer's own posting is research, not a listing a search found
+            # The employer's own posting is research, not a listing a search found. Re-saving a known
+            # source (research updates) doesn't touch `seen`: its last_seen means "a search still returns it".
+            if s["source"] != "company" and inserted:
                 self._touch_seen(s["source"], sid, job["title"], job["company"], "saved")
         self.db.commit()
         return job_id, is_new
@@ -417,6 +425,32 @@ class Store:
         self._event(job_id, "apply", f"apply details checked: cover letter {info.get('cover_letter', 'unknown')}")
         self.db.commit()
 
+    def set_live(self, job_id: int, state: str, how: str, today: str | None = None) -> None:
+        """Record whether the posting is still up: 'open' or 'closed', and how we know.
+        A change of state goes in the job's history."""
+        if state not in ("open", "closed"):
+            raise ValueError(f"unknown live state {state!r}")
+        row = self.db.execute("SELECT live FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no job {job_id}")
+        today = today or date.today().isoformat()
+        prev = json.loads(row["live"]) if row["live"] else {}
+        live = {"state": state, "checked": today, "how": how}
+        if state == "closed":
+            live["closed_on"] = prev.get("closed_on") if prev.get("state") == "closed" else today
+        self.db.execute("UPDATE jobs SET live=? WHERE id=?", (_j(live), job_id))
+        if prev.get("state") != state:
+            self._event(job_id, "live", f"posting {'closed' if state == 'closed' else 'still open'} ({how})")
+            self.log("live", f"job {job_id} -> {state} ({how})", job_id=job_id)
+        self.db.commit()
+
+    def last_listed(self, job_id: int) -> str | None:
+        """The last day any search returned one of this job's listings (YYYY-MM-DD)."""
+        row = self.db.execute(
+            "SELECT MAX(s.last_seen) AS d FROM sources x JOIN seen s ON s.source = x.source AND s.source_id = x.source_id "
+            "WHERE x.job_id = ?", (job_id,)).fetchone()
+        return row["d"] if row else None
+
     def add_note(self, job_id: int, note: str) -> None:
         self._event(job_id, "note", note)
         self.db.commit()
@@ -448,13 +482,17 @@ class Store:
 
     def documents(self) -> list[dict]:
         return [dict(r) for r in self.db.execute(
-            "SELECT d.*, j.title, j.company, j.status AS job_status FROM documents d JOIN jobs j ON j.id = d.job_id "
+            "SELECT d.*, j.title, j.company, j.status AS job_status, "
+            "COALESCE(json_extract(j.live, '$.state') = 'closed', 0) AS job_closed "
+            "FROM documents d JOIN jobs j ON j.id = d.job_id "
             "ORDER BY d.updated DESC")]
 
     def drafts_pending(self, kind: str = "resume") -> list[dict]:
-        """Jobs the person marked interested (or applying) that don't have this draft yet, oldest mark first."""
+        """Jobs the person marked interested (or applying) that don't have this draft yet, oldest mark first.
+        Postings known to be closed are skipped: there's nothing left to apply to."""
         rows = self.db.execute(
-            "SELECT j.id FROM jobs j WHERE j.status IN ('interested', 'applying') AND NOT EXISTS "
+            "SELECT j.id FROM jobs j WHERE j.status IN ('interested', 'applying') "
+            "AND COALESCE(json_extract(j.live, '$.state'), '') != 'closed' AND NOT EXISTS "
             "(SELECT 1 FROM documents d WHERE d.job_id = j.id AND d.kind = ?) ORDER BY j.status_changed", (kind,))
         ids = [r["id"] for r in rows]
         return [j for j in self.jobs() if j["id"] in ids]
@@ -551,7 +589,7 @@ class Store:
         out = []
         for r in self.db.execute("SELECT * FROM jobs ORDER BY id"):
             d = dict(r)
-            for f in ("analysis", "company_info", "flags", "gaps", "apply_info"):
+            for f in ("analysis", "company_info", "flags", "gaps", "apply_info", "live"):
                 d[f] = json.loads(d[f]) if d[f] else None
             d["company_key"] = normalize_company(d["company"])
             d["documents"] = [dict(x) for x in self.db.execute(
@@ -561,6 +599,7 @@ class Store:
             d["events"] = [dict(e) for e in self.db.execute(
                 "SELECT at, kind, detail FROM events WHERE job_id=? ORDER BY id", (r["id"],))]
             d["age_days"] = (date.today() - date.fromisoformat(d["posted_on"])).days if d["posted_on"] else None
+            d["last_listed"] = self.last_listed(r["id"])
             out.append(d)
         return out
 

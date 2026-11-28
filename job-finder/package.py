@@ -34,7 +34,7 @@ ENGINE = [
     "templates",
     "resume-builder",
     "job-finder/README.md", "job-finder/SPEC.md", "job-finder/PLAYBOOK.md", "job-finder/RESEARCH.md",
-    "job-finder/install.py", "job-finder/package.py", "job-finder/collect.py", "job-finder/schedule-collector.ps1", "job-finder/report.ps1",
+    "job-finder/install.py", "job-finder/package.py", "job-finder/collect.py", "job-finder/calibrate.py", "job-finder/schedule-collector.ps1", "job-finder/report.ps1",
     "job-finder/guard", "job-finder/collectors", "job-finder/store", "job-finder/app",
     "job-finder/mcp", "job-finder/tests",
 ]

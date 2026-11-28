@@ -9,7 +9,7 @@ A job search you run with Claude. Every day it finds new postings, researches an
 - **A daily job finder.** A background collector reads LinkedIn's public job feed and company job boards (Greenhouse, Lever, Ashby) at a human pace, behind a strict request guard. Claude reviews what it found, searches the Indeed, ZipRecruiter, and Dice connectors, and writes a report card for each keeper: fit score, why it fits, concerns, pay against your range, resume advice, and ghost-listing checks.
 - **A local app** at http://127.0.0.1:8765, your window into the whole system:
   - **Jobs:** sorting, filters, a tracker (interested → applied → interviewing), links to the employer's own posting, and a one-page company profile for the jobs you care about. Dismiss reasons tune later scoring.
-  - **Documents:** a tailored resume draft for every job you mark Interested, with notes on what changed and why. To revise one, just tell Claude.
+  - **Documents:** a tailored resume draft for every job you mark Interested, read by three independent reviewer agents (hiring manager, recruiter, your advocate) before you see it, with notes on what changed and why. To revise one, just tell Claude.
   - **Profile:** read and edit your experience bank right in the app.
   - **Activity:** everything the system found, what it kept, and what it filtered out and why. Rescue anything it shouldn't have skipped.
   - **Setup:** what's done, what's next, and when each scheduled run happens.
@@ -23,7 +23,7 @@ This isn't an app you click through on your own. **You work with an AI partner, 
 
 - **You talk; it does the work.** "Lead with the AI work on the Acme resume." "Make it one page." "Why did this job score low?" "Tell me more about this company." "I applied to Acme today." You shouldn't need to edit files or run scripts. The few exceptions (like registering a background task in your own terminal) are spelled out when they come up.
 - **It learns from your corrections.** When you fix a fact or a phrasing on a resume, the AI records the decision and the reason, adds a check so the old wording can't come back, fixes your base resume, and updates every existing draft. You correct something once, not once per resume.
-- **Your choices tune the search.** Dismiss a job with a reason, mark one Interested, or rescue a listing it filtered out, and the next day's review takes that into account. When a pattern shows up, the AI suggests updating your targets rather than quietly drifting.
+- **Your choices tune the search.** Dismiss a job with a reason, mark one Interested or Reviewed, or rescue a listing it filtered out, and the next day's review takes that into account. Every couple of weeks the AI checks whether the scores rank jobs the way you mark them, and proposes scoring rules for you to approve when they don't.
 - **It explains as you go.** The AI is told to show you what you can do at the moment it's useful (marking jobs, revising drafts, checking how to apply), so you don't have to read the docs first.
 - **You decide and act.** It researches and drafts. You review, apply, and reach out yourself.
 

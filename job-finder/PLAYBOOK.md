@@ -28,6 +28,7 @@ The two halves don't need each other's timing: a review works with whatever has 
 
 1. Do section 1 (read the profile, `guard_status`, past dismiss reasons). Then `review_queue` and check `recent_runs`: did the collector run, and did it stop early (cap, cooldown, pushback)? Note it for the summary.
 2. **Finish what the person marked.** `jobs_incomplete` lists open jobs with gaps, marked jobs (interested and later) first. Fill every gap on the marked ones now, one-pager included (section 7). They asked to know more. An `apply_details` gap means `apply_check` hasn't run: call it (read-only) so the card shows whether a cover letter is asked for, the answers to have ready, and any instructions (time zone, assessment, portfolio). If the form can't be read (Ashby, Workday, LinkedIn) and you learn something by reading the posting or form page, pass it as `notes`.
+   - **Is the posting still up?** For marked jobs that aren't confirmed open (`jobs_list`: `live` missing or checked over 7 days ago, and `last_listed` over 7 days ago), open the posting (the employer's page, or the source's own job-details tool) and record what you find with `job_set_live`. The collector checks company boards and LinkedIn itself. Name any that closed in the summary, so the person can dismiss them.
 3. **Connector searches** (these can't run in the background): Indeed, ZipRecruiter, and Dice, 2–3 searches each from `search.md`, posted in the last few days. Call `seen_check` on each result list and treat the new ones like queue items.
 4. **Triage every item** (section 3 below). Each one ends up either:
    - `job_save` (merging into an existing job when `job_id` is set), or
@@ -45,7 +46,7 @@ If the queue is longer than one review can handle well, do the newest first, lea
 - Read `../profile/targets.md` (level, roles, pay, company preferences, deal-breakers) and `../profile/search.md` (searches, title net, locations, watchlist, noise).
 - Skim the experience bank (`../profile/roles/`, `bullet-bank.md`, `personal-projects.md`) so the fit reasoning is concrete.
 - `guard_status`: see how many LinkedIn and job-board requests are left today.
-- `jobs_list`: know what's already in the store. Read the **dismissed reasons** and **interested** picks. They're the person's taste and should shift today's scoring.
+- `jobs_list`: know what's already in the store. Read the **dismissed reasons** and **interested** picks. **Reviewed** jobs are ones the person looked at and left undecided: don't resurface them as new, and treat them as a mild "not excited" signal, weaker than a dismissal. They're the person's taste and should shift today's scoring.
 
 ## 2. Collect: a wide net, fetched once
 
@@ -114,6 +115,8 @@ If the queue is longer than one review can handle well, do the newest first, lea
 | Company | 15 | Size, stage, sentiment, mission, stability, against the stated preferences. |
 | What lights them up | 10 | Builder, hobby, and "loves this" signals from the profile (e.g. AI tooling, hands-on work). |
 | Listing health | −15 to +5 | Penalize stale, ghost, or unverifiable listings. A small bonus for fresh postings with few applicants. |
+
+**The person's profile wins.** If `targets.md` has a scoring section (adjustments learned from their marks, deal-breakers, caps), apply it on top of the table above; it overrides these generic weights. When re-scoring an existing job, keep the earlier score in `analysis.score_v1`.
 
 Labels (the report colors use the same bands):
 - **70+: Strong** (green; counted as "strong fits")
@@ -188,16 +191,33 @@ When the person marks a job **Interested**, they get a tailored resume draft to 
 - The job: posting, analysis (`why`, `concerns`, `resume` advice), and the company one-pager if there is one (`company_get`).
 
 **How to tailor:**
-- **Headline and summary:** speak to this role's core ask in its own vocabulary, using only true claims.
-- **Bullets:** reorder so the most relevant come first; swap in better-matched bullets from the bullet bank; reword to mirror the posting's terms where they honestly fit. Cut what doesn't serve this role.
+- **Headline and summary:** answer this role's core ask with true claims, **in the person's own voice, not the posting's**. Open with level, years, and scope (who they are), then the differentiator the role cares about, backed by one real result. Never open with a quirk or a qualifier (e.g. "who builds the first version personally"). Don't lift the posting's distinctive phrases (if it says "AI-native at product depth," don't write that back); recruiters notice their words played back. Their *keywords* (evals, grounding, platform) are fine; their *sentences* aren't. `check.py` flags 4+ word runs copied from the posting into the summary.
+- **Bullets:** reorder so the most relevant come first; swap in better-matched bullets from the bullet bank; use the posting's terms where they honestly fit. Cut what doesn't serve this role (direct reports for a no-reports IC seat; small lines a bigger bullet already covers). Keep each role to about five bullets.
+- **Claim exactly what they did.** Readers and interviewers probe the strongest lines, so each one must hold up:
+  - **Conceived, led, or contributed:** say which. If a colleague led a launch, the person conceived or shaped it; never "launched" it. When the experience bank doesn't say, ask.
+  - **Managed vs. mentored:** people who reported to them are direct reports; people they mentored or led informally are not. "Mentored every PM on the team" is strong and true; don't blur it into management.
+  - **Working version vs. shipped:** a prototype or internal build that never launched is still worth a line, framed as what it proved, never listed as if it shipped.
+  - **Numbers:** rounded, as lower bounds ("$1M+", "50%+"), and under the person's own figure when unsure. Two numbers about the same thing side by side often look like they disagree; keep one.
+  - **Confidential names:** never name customers, deals, or partners the person hasn't cleared (targets.md, "Never mention"). "A large district," "a multimillion-dollar international deal" carries the weight.
 - **Skills:** lead with the ones the posting asks for that the person actually has.
 - **Keep:** the same length as the base (usually one to two pages), the same structure, dates, and titles. Never change a title, date, or number.
 - **Never invent** experience, metrics, tools, or domains. If the posting wants something the person lacks, don't paper over it: note it.
 
+**Review before saving.** A first draft always has things a fresh reader catches. So every draft gets one independent review round before the person sees it:
+1. **Save the first draft** with `resume_draft_save` and fix any `warnings`.
+2. **Send it to three reviewers at once** (parallel `Agent` calls, `subagent_type: general-purpose`). Give each the rendered resume text and the posting, and **not** your notes or reasoning, so their read isn't anchored on yours. Each returns at most 8 specific findings, each with the line it's about and a suggested rewrite, most important first:
+   - **Hiring manager** for this exact role: reading for whether this person can do *this* job. Which claims convince, which are vague ("improving accuracy," "faster, safer releases"), what's missing for the role's top requirements, and what reads as copied from the posting.
+   - **Recruiter**: a 30-second skim, then a closer read. Does the first line land the level and fit? Anything confusing (two numbers that look like they disagree), dense, jargon-heavy, a negative signal ("a shrinking team"), or odd? Is the top third enough to pass the screen?
+   - **The person's advocate**: also reads `../profile/roles/`, `bullet-bank.md`, `personal-projects.md`, and `targets.md`. Where does the draft undersell them or leave out a stronger true story for this role (e.g. having built a team's practices, for a role that sets habits for other teams)? Where does it overclaim or break a rule in `resume-notes.md`?
+3. **Revise once.** Take a finding only when it's true to the profile and doesn't break a rule. Reviewers can't see the person's history, so the hiring manager and recruiter will sometimes suggest claims that aren't true. Never add a fact a reviewer proposes unless the profile backs it. Save again and fix any warnings.
+4. **In `notes`, add `## Review round`**: a line or two per reviewer on what you took and what you didn't take, and why.
+
+Skip the round only for small revisions the person asks for in conversation ("swap these two bullets"). Run it again when a revision rewrites the summary or several bullets.
+
 **`notes` (markdown), what the person reads first:**
 - `## What I emphasized` and `## What I cut or downplayed`: a few bullets each, with why.
 - `## Gaps against the posting`: requirements the resume can't honestly cover, and how to handle each (cover letter, interview story, or skip).
-- `## How to apply`: from the job's `apply_info` (run `apply_check` first if it's missing). Say where to apply, whether a cover letter is required, optional, or not asked, the answers to prepare (salary expectations: suggest a figure inside the posted range that fits `targets.md`), and any caveat such as a time zone or an assessment. If a cover letter is **required**, say so in the push notification too.
+- `## How to apply`: from the job's `apply_info` (run `apply_check` first if it's missing). Say where to apply, whether a cover letter is required, optional, or not asked, the answers to prepare (salary expectations: suggest a figure inside the posted range that fits `targets.md`. **Use the band for the person's location:** many employers post a band per location, and aggregators often show only the highest one. `apply_check` reads Greenhouse's bands into `pay_bands`; otherwise check the employer's own posting), and any caveat such as a time zone or an assessment. If a cover letter is **required**, say so in the push notification too.
 - `## Questions for you`: anything you'd need from them to make it stronger (a metric, whether they've done X).
 - `## Revision log`: dated entries, starting with "Drafted from the base resume."
 
@@ -219,3 +239,9 @@ When the person marks a job **Interested**, they get a tailored resume draft to 
 - **Dismiss reasons and interested picks are the training signal.** Read them before every run (step 1).
 - **Rescues are the other half.** The app's Activity page lists every listing the review filtered out, with its reason. When the person rescues one, it comes back in `review_queue` with their note: save and score it, and let the note loosen whatever rule skipped it.
 - When a pattern shows up (e.g. "too big a company" three times), suggest updating `targets.md` or `search.md` instead of quietly drifting. The profile files stay the source of truth.
+- **Check the scores against the marks.** After the first two weeks, then every couple of weeks (or whenever the person says the scores don't help), run `python -I job-finder/calibrate.py`. It compares scores with the person's piles: interested and later ("yes"), reviewed ("maybe"), dismissed ("no"). When it reports a weak ranking or bunched scores:
+  1. Read the marked jobs side by side (`calibrate.py --list`, then the cards). Find what separates the piles: the kinds of work they pick (often the biggest signal, and often not their formal background), deal-breakers that should cap a score rather than dock a few points (location, travel, a language), and things the generic weights over-reward (an exact domain match, a big company name).
+  2. Write it into `targets.md` under **"Scoring: what your marks show"**: what lifts a job (with points), what lowers one, and the caps. Use the person's own words where they gave reasons.
+  3. **Show the person the draft before re-scoring.** They'll correct it (in practice: "that industry is only half my background," "travel is a deal-breaker, not a minus," "size matters less than the team"). Their corrections go in the same section.
+  4. Re-score every scored job with the new rules, keeping the old score in `analysis.score_v1` and a one-line `analysis.score_note` saying what changed it. Run `calibrate.py` again and tell them how the ranking moved.
+

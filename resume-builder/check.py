@@ -47,6 +47,84 @@ def blocks(resume: dict) -> list[tuple[str, str]]:
     return out
 
 
+STOP = set("""a an and the of to in on for with by at as from or is are was were be been it its this that
+these those who which into over under per than then their his her our your my we you he she they them
+not no but so if can will has have had do does did all any each every more most new one""".split())
+JOBS_DB = KIT / "job-finder" / "state" / "jobs.db"
+NEGATIVE = re.compile(r"\b(shrinking|downsized|downsizing|laid[- ]off|layoffs?|skeleton crew|after (the )?cuts)\b", re.I)
+
+
+def words(s: str) -> list[str]:
+    return re.findall(r"[a-z0-9$%+][a-z0-9$%+'\-]*", s.lower())
+
+
+def grams(ws: list[str], n: int) -> list[tuple[str, ...]]:
+    """n-word phrases with at least two real words (not just 'of the and')."""
+    return [g for g in zip(*(ws[i:] for i in range(n))) if sum(w not in STOP for w in g) >= 2]
+
+
+def posting_for(folder: Path | None) -> str:
+    """The job posting for a draft folder named '<job id>-company-title', if the store has it."""
+    m = re.match(r"(\d+)-", folder.name) if folder else None
+    if not m or not JOBS_DB.exists():
+        return ""
+    import sqlite3
+    try:
+        with sqlite3.connect(f"file:{JOBS_DB.as_posix()}?mode=ro", uri=True) as db:
+            row = db.execute("SELECT description FROM jobs WHERE id=?", (int(m.group(1)),)).fetchone()
+    except sqlite3.Error:
+        return ""
+    return (row[0] or "") if row else ""
+
+
+def style_warnings(resume: dict, folder: Path | None = None) -> list[str]:
+    """Craft checks a phrase list can't express: the summary echoing the posting's own wording,
+    the same phrase repeated, and wording that sends a negative signal. They apply to everyone;
+    a person's own corrections go in resume-rules.json."""
+    out = []
+    basics = resume.get("basics", {})
+    head = f"{basics.get('label', '')} . {basics.get('summary', '')}"
+    # 1. Echo: a 4+ word run lifted from the posting reads as parroting. Show it in your own words.
+    posting = posting_for(folder)
+    if posting:
+        theirs = set(grams(words(posting), 4))
+        hw = words(head)
+        hits, i = [], 0
+        while i <= len(hw) - 4:
+            if tuple(hw[i:i + 4]) in theirs and sum(w not in STOP for w in hw[i:i + 4]) >= 2:
+                j = i + 4
+                while j < len(hw) and tuple(hw[j - 3:j + 1]) in theirs:
+                    j += 1
+                hits.append(" ".join(hw[i:j]))
+                i = j
+            else:
+                i += 1
+        for h in hits:
+            out.append(f"summary: \"{h}\" is the posting's own wording. Recruiters notice their words played back; "
+                       f"show the same thing in your own words or with a result.")
+    # 2. Repetition: the same phrase twice in the summary, or 4+ times on the page, reads as filler.
+    sw = grams(words(basics.get("summary", "")), 3)
+    for g in sorted({g for g in sw if sw.count(g) > 1}):
+        out.append(f"summary: \"{' '.join(g)}\" appears twice in the summary. Say it once.")
+    allw = grams(words(basics.get("summary", "")), 3)  # prose only, not names, places, or dates
+    for w in resume.get("work", []):
+        for t in [w.get("summary", ""), *w.get("highlights", [])]:
+            allw += grams(words(t), 3)
+    for p in resume.get("projects", []):
+        allw += grams(words(p.get("description", "")), 3)
+    seen = set()
+    for g in allw:
+        if g not in seen and allw.count(g) >= 4:
+            seen.add(g)
+            out.append(f"page: \"{' '.join(g)}\" appears {allw.count(g)} times. Vary it or cut the weaker uses.")
+    # 3. Negative signals: words that point the reader at layoffs or decline instead of the work.
+    prose = " ".join([basics.get("summary", "")] + [t for w in resume.get("work", []) for t in [w.get("summary", ""), *w.get("highlights", [])]])
+    for m in sorted(set(x.group(0).lower() for x in NEGATIVE.finditer(prose))):
+        out.append(f"page: \"{m}\" points the reader at layoffs or decline. Describe the work and its result instead "
+                   f"('led the team's shift to...', not 'led a shrinking team's shift to...').")
+    return out
+
+
 def pdf_pages(pdf: Path) -> int | None:
     if not pdf.exists():
         return None
@@ -65,6 +143,7 @@ def check(resume: dict, folder: Path | None = None, rules: dict | None = None) -
             m = re.search(r["pattern"], txt, re.I | re.S)
             if m:
                 warnings.append(f"{label}: \"{m.group(0)[:60]}\": {r['why']} Instead: {r['fix']}")
+    warnings += style_warnings(resume, folder)
     limit = rules.get("max_pages")
     if folder and limit:
         for pdf in sorted(folder.glob("*.pdf")):

@@ -12,6 +12,9 @@ from urllib.parse import urlencode
 
 BASE = "https://www.linkedin.com/jobs-guest/jobs/api"
 
+# What a guest posting page says once the employer stops taking applications
+CLOSED_TEXT = re.compile(r"No longer accepting applications", re.I)
+
 # LinkedIn's guest filters
 WORKPLACE = {"onsite": "1", "remote": "2", "hybrid": "3"}
 
@@ -82,6 +85,7 @@ def parse_posting(job_id: str, body: str) -> dict:
         "description_words": len(desc.split()),
         "url": f"https://www.linkedin.com/jobs/view/{job_id}",
         "fetched_on": date.today().isoformat(),
+        "closed": bool(CLOSED_TEXT.search(flat)),
     }
 
 

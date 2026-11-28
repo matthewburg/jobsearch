@@ -143,6 +143,17 @@ class DraftsAndAuditTests(unittest.TestCase):
         self.s.set_status(a, "applied")  # applying archives what went out with it
         self.assertEqual(self.s.documents()[0]["status"], "sent")
 
+    def test_closed_postings_are_not_drafted_and_their_drafts_say_so(self):
+        a = self.s.upsert({"title": "PM", "company": "Acme"})[0]
+        b = self.s.upsert({"title": "PM", "company": "Globex"})[0]
+        for j in (a, b):
+            self.s.set_status(j, "interested")
+        self.s.save_document(b, "resume", "resumes/2-globex-pm", "draft")
+        self.s.set_live(a, "closed", "test")
+        self.s.set_live(b, "closed", "test")
+        self.assertEqual(self.s.drafts_pending(), [])
+        self.assertEqual([d["job_closed"] for d in self.s.documents()], [1])
+
     def test_apply_info_saved_and_missing_one_is_a_gap(self):
         a = self.s.upsert({"title": "PM", "company": "Acme"})[0]
         self.s.set_status(a, "interested")

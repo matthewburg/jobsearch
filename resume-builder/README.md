@@ -68,3 +68,9 @@ Review happens over a few sessions, in plain language: "Rocket isn't its own pro
 ## Coming next
 - **DOCX output** from the same content and style (fonts, colors, and spacing carried over), for applications that ask for Word.
 - **Tailoring command:** a job from the report plus the base resume produces `resumes/<company>/`, with a short note on what changed and why.
+
+## Cover letters
+
+`cover.py` turns a `cover-letter.md` that sits next to a resume into a one-page PDF in the same style. The header comes from that folder's `resume.json`, and any leftover `[PLACEHOLDER]` stops the build.
+
+    python -I resume-builder/cover.py resumes/12-acme-director-of-product

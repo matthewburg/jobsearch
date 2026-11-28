@@ -215,6 +215,18 @@ TOOLS = [
         }, "required": ["job_id", "status"]},
     },
     {
+        "name": "job_set_live",
+        "description": ("Record whether a job's posting is still up, after checking it yourself (a connector's job details, "
+                        "the employer's posting) or when the person says it's gone. The background collector checks company "
+                        "boards and LinkedIn on its own; use this for the rest. Closed postings move to the report's Expired tab. "
+                        "how: a few words on how you know, e.g. 'Dice: job not found' or 'company site: posting removed'."),
+        "inputSchema": {"type": "object", "properties": {
+            "job_id": {"type": "integer"},
+            "state": {"type": "string", "enum": ["open", "closed"]},
+            "how": {"type": "string"},
+        }, "required": ["job_id", "state", "how"]},
+    },
+    {
         "name": "seen_check",
         "description": ("Record listings from the connector searches (Indeed, ZipRecruiter, Dice) as seen and annotate them, "
                         "the same way linkedin_search and ats_jobs do. Call it right after each connector search. " + SEEN),
@@ -359,6 +371,9 @@ def call_tool(name: str, args: dict):
     if name == "setup_mark":
         setup_state.mark(args["step"], args.get("done", True), args.get("note", ""), args.get("schedule"))
         return setup_state.status(store())
+    if name == "job_set_live":
+        store().set_live(int(args["job_id"]), args["state"], args["how"])
+        return {"ok": True}
     if name == "job_set_status":
         store().set_status(int(args["job_id"]), args["status"], args.get("note", ""))
         return {"ok": True}

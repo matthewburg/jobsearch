@@ -48,7 +48,7 @@ Every day, a report you can open showing **a handful or more** of strong candida
 - Links to the posting and the apply page, plus a **saved snapshot** of the description (postings disappear)
 
 ## Tracking
-- Each job carries a status: new → interested → applying → applied → interviewing → offer/rejected/ghosted, or **dismissed** (with a reason, which feeds the tuning).
+- Each job carries a status: new → (reviewed: looked at, undecided) → interested → applying → applied → interviewing → offer/rejected/ghosted, or **dismissed** (with a reason, which feeds the tuning).
 - Never resurface jobs already reviewed or applied to. Dedupe across sources.
 - Applied jobs link to the exact resume and cover letter sent.
 - Feeds the weekly work-search log.

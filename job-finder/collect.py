@@ -6,6 +6,9 @@ delay, then works through today's plan like one person checking job sites:
   rotated), paging deeper only while pages come back mostly new, opening the
   full posting for new listings whose titles pass the title net.
 - Company job boards: every watchlist company (one request each).
+- Still-open check: open jobs whose postings haven't been checked lately
+  (collectors/liveness.py). Boards fetched above count for free; LinkedIn uses
+  what's left of the day's budget.
 Every request goes through the guard (pacing, caps, daytime only, back-off).
 Everything returned is recorded in `seen`. New listings and their details wait
 in `listings` until Claude's daily review triages and scores them.
@@ -14,6 +17,7 @@ in `listings` until Claude's daily review triages and scores them.
   python -I job-finder/collect.py --now      # start right away
   python -I job-finder/collect.py --plan     # show today's plan; no network, no changes
   python -I job-finder/collect.py --force    # run even if today's collection already finished
+  python -I job-finder/collect.py --recheck  # only the still-open check, right away
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ for sub in ("guard", "store", "collectors"):
 
 import ats  # noqa: E402
 import linkedin  # noqa: E402
+import liveness  # noqa: E402
 from db import Store  # noqa: E402
 from polite import ACTIVE_HOURS, STATE_DIR, Guard, GuardRefused  # noqa: E402
 from runlog import RunLog  # noqa: E402
@@ -96,12 +101,25 @@ class Collector:
         self.state = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {}
         self.stats = {"linkedin_searches": 0, "linkedin_postings": 0, "boards": 0, "listings": 0,
                       "new": 0, "candidates": 0, "stopped": []}
+        self.boards_done = set()  # (platform, slug) whose jobs the still-open check already marked today
 
-    def linkedin_available(self) -> int:
+    def linkedin_available(self, for_recheck: bool = False) -> int:
+        """LinkedIn requests left today for collecting (or, after it, for the still-open check)."""
         s = self.g.status()["linkedin"]
         if s.get("cooldown_until"):
             return 0
-        return s["day_cap"] - s["last_day"] - self.cfg["linkedin_reserve"]
+        left = s["day_cap"] - s["last_day"] - self.cfg["linkedin_reserve"]
+        if for_recheck:
+            return max(0, min(left, self.cfg["recheck_linkedin"]))
+        set_aside = 0 if getattr(self.g, "test_mode", True) else self.cfg["recheck_linkedin"]
+        return left - set_aside
+
+    def recheck(self) -> dict:
+        stats = liveness.recheck(self.g, self.store, self.log, self.linkedin_available(for_recheck=True),
+                                 self.boards_done, self.today)
+        self.stats["live"] = stats
+        self.log("live", liveness.summarize(stats))
+        return stats
 
     def run(self) -> dict:
         p = plan(self.search, self.cfg, self.state, self.today, self.linkedin_available())
@@ -190,6 +208,8 @@ class Collector:
         if not board["found"]:
             self.log("warn", f"{b['company']}: no {b['platform']} board at slug {b['slug']!r}")
             return
+        liveness.apply_board(self.store, b["platform"], b["slug"], board["all_ids"], self.today)
+        self.boards_done.add((b["platform"], b["slug"].lower()))
         for j in board["jobs"]:
             j["company"] = b["company"]
         new = self._record(board["jobs"], f"{b['platform']}: {b['company']}")
@@ -217,6 +237,8 @@ def summarize(stats: dict) -> str:
          f"search pages, {stats['linkedin_postings']} postings, and {stats['boards']} company boards.")
     if stats["stopped"]:
         s += " Stopped early: " + "; ".join(stats["stopped"])
+    if stats.get("live"):
+        s += " " + liveness.summarize(stats["live"])
     return s
 
 
@@ -225,6 +247,7 @@ def main(argv=None) -> int:
     ap.add_argument("--now", action="store_true", help="skip the random start delay")
     ap.add_argument("--plan", action="store_true", help="print today's plan and exit")
     ap.add_argument("--force", action="store_true", help="run even if today's collection already finished")
+    ap.add_argument("--recheck", action="store_true", help="only check whether open jobs' postings are still up, now")
     args = ap.parse_args(argv)
 
     log = RunLog("collector")
@@ -236,6 +259,11 @@ def main(argv=None) -> int:
     if args.plan:
         c = Collector(guard, store, log, search, cfg)
         print(json.dumps(plan(search, cfg, c.state, date.today(), c.linkedin_available()), indent=1))
+        return 0
+
+    if args.recheck:
+        stats = Collector(guard, store, log, search, cfg).recheck()
+        print(liveness.summarize(stats))
         return 0
 
     last = store.runs(1, kind="collect")
@@ -252,7 +280,12 @@ def main(argv=None) -> int:
     run_id = store.start_run("collect")
     log("start", "daily collection")
     try:
-        stats = Collector(guard, store, log, search, cfg).run()
+        collector = Collector(guard, store, log, search, cfg)
+        stats = collector.run()
+        try:
+            collector.recheck()
+        except Exception as e:  # the check is extra; never lose the day's collection over it
+            log("error", f"still-open check failed: {e}", trace=traceback.format_exc()[-800:])
     except Exception as e:
         log("error", f"collector failed: {e}", trace=traceback.format_exc()[-800:])
         store.finish_run(run_id, "failed", summary=f"Failed: {e}")

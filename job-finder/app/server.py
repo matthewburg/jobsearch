@@ -11,6 +11,7 @@ viewed and edited; rendered resume drafts are served read-only from resumes/.
 """
 
 import json
+import os
 import mimetypes
 import re
 import sys
@@ -28,7 +29,7 @@ from db import PROFILE_MIN_SCORE, STATUSES, Store  # noqa: E402
 from runlog import RunLog  # noqa: E402
 from settings import load as load_settings  # noqa: E402
 
-HOST, PORT = "127.0.0.1", 8765
+HOST, PORT = "127.0.0.1", int(os.environ.get("PORT") or 8765)  # PORT: a preview run beside the usual one
 log = RunLog("report-app")
 STATIC = {"/": "report.html", "/index.html": "report.html", "/report.css": "report.css", "/report.js": "report.js",
           "/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.ico"}
@@ -97,7 +98,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/overview":
                 docs = store.documents()
                 return self._json({"setup": setup_state.status(store),
-                                   "drafts": {"ready": sum(d["status"] == "draft" and d["job_status"] not in ("dismissed",) for d in docs),
+                                   # Drafts still worth reviewing: the job is still wanted and the posting isn't closed.
+                                   "drafts": {"ready": sum(d["status"] == "draft" and d["job_status"] in ("interested", "applying")
+                                                           and not d["job_closed"] for d in docs),
                                               "pending": len(store.drafts_pending())},
                                    "unreviewed": store.review_queue(limit=0)["unreviewed"],
                                    "name": first_name()})
@@ -130,9 +133,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
             store = Store(log=log)
-            m = re.fullmatch(r"/api/jobs/(\d+)/(status|note)", url.path)
+            m = re.fullmatch(r"/api/jobs/(\d+)/(status|note|live)", url.path)
             if m and m.group(2) == "status":
                 store.set_status(int(m.group(1)), body["status"], body.get("note", ""))
+            elif m and m.group(2) == "live":
+                store.set_live(int(m.group(1)), body["state"], body.get("how") or "marked by you")
             elif m:
                 store.add_note(int(m.group(1)), body["note"])
             elif url.path == "/api/documents/status":
@@ -165,4 +170,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     log("start", f"job search app on http://{HOST}:{PORT}")
+    # On Windows, address reuse lets a second copy share the port and answer at random: fail instead.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

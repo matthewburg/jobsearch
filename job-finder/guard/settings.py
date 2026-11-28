@@ -32,6 +32,7 @@ DEFAULTS = {
         "rotate_days": 3,             # the rest each run at least this often
         "max_pages": 3,               # per search, only while pages keep coming back mostly new
         "linkedin_reserve": 1,        # LinkedIn requests left for Claude's review each day
+        "recheck_linkedin": 5,        # LinkedIn postings rechecked (still open?) per day; set aside only when test_mode is off
         "search_share": 0.4,          # share of the LinkedIn budget for search pages (the rest: postings)
         "weekend_share": 0.5,         # budget multiplier on Saturday and Sunday
         "max_window_days": 30,        # how far back to look on the first run or after a gap

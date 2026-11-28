@@ -25,6 +25,11 @@ Two halves, on separate schedules. See [PLAYBOOK.md](PLAYBOOK.md#how-the-daily-l
   - All of these knobs live in `profile/settings.json` under `collector`.
   - Results go into `seen`, and new listings with their details go into `listings`.
   - Each run is recorded in `runs`, and finishes in about 10 min in test mode or about an hour in normal mode.
+  - **Still-open check** (end of each run, [collectors/liveness.py](collectors/liveness.py)): open jobs (New, Interested) not checked in 3 days.
+    - Company boards (Greenhouse, Lever, Ashby): exact, and free when the run already fetched the board.
+    - LinkedIn: the guest posting page, from what's left of the day's LinkedIn budget (`recheck_linkedin`, set aside only when test mode is off).
+    - Indeed, ZipRecruiter, Dice: open if a search returned the listing in the last 2 days; otherwise the card shows "Not seen since …".
+    - Closed postings move to the **Expired** tab. `--recheck` runs only this check.
 - **Review, by Claude:** a scheduled task in the Claude desktop app runs the playbook's daily review:
   - triage the queue, search the connectors, research, score, and save;
   - record a summary with `review_done`;
@@ -38,6 +43,16 @@ python -I job-finder/collect.py --plan
 ```bash
 python -I job-finder/collect.py --now
 ```
+
+```bash
+python -I job-finder/collect.py --recheck
+```
+
+```bash
+python -I job-finder/calibrate.py
+```
+
+`calibrate.py` (read-only) checks whether the fit scores rank jobs the way the person marks them (Interested vs. Reviewed vs. Dismissed); the playbook's learning loop uses it to propose scoring rules.
 
 The first shows today's plan (no network); the second runs a collection right away instead of waiting for the schedule.
 
@@ -127,9 +142,10 @@ The first follows today's log live; the second shows today's totals, statuses, r
   - **Home** (the landing page): a greeting, job counts, the latest review, what runs next, drafts ready, a daily intake chart (kept / filtered out / waiting), the pipeline from listings to applications, sources, and totals of the work done. Until the required setup steps are done, the job list is replaced by a pointer to Setup.
   - File access stays inside the kit: `profile/` is editable (`.md` and `.json` only); rendered drafts are served read-only from `resumes/`.
   - **Jobs toolbar:**
-    - views: New / Interested / Applied / Closed / Dismissed / All
+    - views: New / Reviewed / Interested / Expired (posting closed) / Applied / Closed / Dismissed / All
+    - each card shows whether the posting is still open, with a button to mark it closed yourself
     - search
-    - sort: best fit, highest pay by midpoint, newest, company
+    - sort: best fit, highest pay by midpoint, newest, company, recently marked (when you last changed its status)
     - filters: remote, pay ≥ floor, hide stale, AI-forward
     - Sort and filters are remembered per browser.
   - **Cards:**
@@ -140,13 +156,17 @@ The first follows today's log live; the second shows today's totals, statuses, r
   - **Links:** the employer's own posting first ("Company posting"), else a "Find on company site" search; job-board links follow, one per URL, with search-results links labeled.
   - **Research in progress:** a chip and a "Still to research" list when a card has gaps. The next review fills them in.
   - **Company one-pager:** a fuller company page (products, market, business, leadership, culture, news, fit, questions), written for every job you mark Interested and for new jobs scoring 60+.
-  - **Buttons:** Interested, Mark applied, Dismiss (asks for a reason, which feeds tuning), Reset.
+  - **Buttons:** Interested, Reviewed (on new jobs: you looked and haven't decided; it leaves New, and the timestamped event is a record that you reviewed it), Mark applied, Dismiss (asks for a reason, which feeds tuning), Reset.
+    - A marked card slides out and folds away, and a toast names the job with an **Undo** (about 6 seconds; hover to pause). Status buttons ignore clicks for a moment afterward, so a quick second click can't land on the card that moved up. The status pill shows when you marked it.
+  - **Documents follow their job:** drafts for jobs whose posting has closed, or that you dismissed or reset, move to the Archive (Sent / Posting closed / Jobs you dropped). They don't count toward the drafts badge, and closed postings aren't queued for new drafts.
   - Light and dark mode. The header unpins on phones.
 - **[store/load_seed.py](store/load_seed.py):** loads a JSON batch of reviewed jobs.
 
 ```bash
 powershell -ExecutionPolicy Bypass -File job-finder\report.ps1        # Windows: start in the background if needed + open
 powershell -ExecutionPolicy Bypass -File job-finder\report.ps1 -Stop  # stop it
+powershell -ExecutionPolicy Bypass -File job-finder\report.ps1 -Restart  # pick up code changes (the server does not reload itself)
+powershell -ExecutionPolicy Bypass -File job-finder\report.ps1 -Watch    # keep it running: check at logon + every 10 min (run it yourself)
 python -I job-finder/app/server.py                                     # any OS, in the foreground
 ```
 
@@ -175,6 +195,7 @@ Only the report page needs this server; the collector, the review, and the MCP t
 | `resume_draft_save` / `resume_draft_get` / `resume_draft_render` | Write, read, or re-render a job's tailored resume draft (`resumes/<job>/`), shown in the app |
 | `setup_status` / `setup_mark` | Setup progress and schedules (the app's Setup page); mark a step only after verifying it |
 | `job_set_status` | Update the local tracker (never applies anywhere) |
+| `job_set_live` | Record that a posting is still open or closed (checked by hand or through a connector) |
 | `log_tail` | The last N lines of today's log |
 
 Collector modules shared by the MCP server and scripts: [collectors/linkedin.py](collectors/linkedin.py), [collectors/ats.py](collectors/ats.py).

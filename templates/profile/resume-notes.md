@@ -15,3 +15,11 @@ As entries pile up, keep a short **"Current rules"** list at the top that sums u
 **Why:** Atlas was an internal codename that nobody outside the company would recognize.
 
 **How to apply:** use the plain description everywhere. Mention the codename only if a role at that same company asks for it.
+
+## Example: what you led vs. what you contributed to (date)
+
+**Decision:** "Conceived the outage-alerts product," not "launched the outage-alerts product."
+
+**Why:** the idea and the early customer work were yours; a colleague led the launch. An interviewer who asks about the launch would find the gap.
+
+**How to apply:** say "conceived" or "shaped" on the page; in interviews, say plainly that a colleague led the launch. The same care applies to people: those who reported to you are direct reports, and those you mentored are not.

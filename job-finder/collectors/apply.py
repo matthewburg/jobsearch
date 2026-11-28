@@ -25,6 +25,8 @@ import re
 from datetime import date
 from urllib.parse import parse_qs, urlparse
 
+import ats  # same folder (collectors/), which callers put on sys.path
+
 # Fields every form has; not worth listing as something to prepare.
 _BASIC = re.compile(r"^(first name|last name|preferred (first )?name|full name|name|email|e-mail|phone|"
                     r"resume/?cv|resume|cv)\b", re.I)
@@ -123,12 +125,16 @@ def check(guard, url: str, description: str = "", location: str | None = None) -
     gh = greenhouse_ids(url)
     lv = lever_ids(url)
     if gh:
-        status, body = guard.fetch(f"https://boards-api.greenhouse.io/v1/boards/{gh[0]}/jobs/{gh[1]}?questions=true")
+        status, body = guard.fetch(f"https://boards-api.greenhouse.io/v1/boards/{gh[0]}/jobs/{gh[1]}?questions=true&pay_transparency=true")
         if status == 200:
             data = json.loads(body)
             info.update(_greenhouse_form(data), source="form")
             text = _text(data.get("content")) or text
             location = (data.get("location") or {}).get("name") or location
+            bands = ats.pay_bands(data.get("pay_input_ranges"))
+            if bands:
+                info["pay_bands"] = bands
+                info["notes"].append(f"Posted base pay by location: {bands}. Answer salary questions from the band for the person's location.")
         elif status == 404:
             info["notes"].append("The Greenhouse posting is gone (404): the job may be closed.")
     elif lv:

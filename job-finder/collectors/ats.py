@@ -16,9 +16,26 @@ def _text(s: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", html.unescape(s or ""))).split())
 
 
+def pay_bands(ranges) -> str | None:
+    """Greenhouse pay_input_ranges as one line. Employers often post a band per location
+    ("SF Bay Area and NYC: $245K-$288K; All other US: $213K-$250K"). Aggregators tend to show
+    only the top band, so the employer's own bands are the ones to answer salary questions from."""
+    out = []
+    for r in ranges or []:
+        lo, hi = r.get("min_cents"), r.get("max_cents")
+        if not (lo or hi):
+            continue
+        cur = r.get("currency_type") or "USD"
+        money = lambda c: f"${c // 100:,}" if cur == "USD" else f"{c // 100:,} {cur}"  # noqa: E731
+        span = " - ".join(money(c) for c in (lo, hi) if c)
+        title = (r.get("title") or "").strip().rstrip(":")
+        out.append(f"{title}: {span}" if title else span)
+    return "; ".join(out) or None
+
+
 def _url(platform: str, slug: str) -> str:
     if platform == "greenhouse":
-        return f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
+        return f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true&pay_transparency=true"
     if platform == "lever":
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
     if platform == "ashby":
@@ -33,7 +50,8 @@ def _normalize(platform: str, slug: str, data) -> list[dict]:
             out.append({"source_id": str(j["id"]), "title": j.get("title"),
                         "location": (j.get("location") or {}).get("name"),
                         "posted_on": (j.get("first_published") or j.get("updated_at") or "")[:10] or None,
-                        "url": j.get("absolute_url"), "description": _text(j.get("content"))})
+                        "url": j.get("absolute_url"), "description": _text(j.get("content")),
+                        "salary_text": pay_bands(j.get("pay_input_ranges"))})
     elif platform == "lever":
         for j in data:
             created = j.get("createdAt")
@@ -77,6 +95,7 @@ def jobs(guard, platform: str, slug: str, keyword: str | list[str] | None = None
         return {"found": False, "jobs": []}
     results = _normalize(platform, slug, json.loads(body))
     total = len(results)
+    all_ids = [j["source_id"] for j in results]  # before the title filter: every posting still up
     if keyword:
         terms = keyword.split("|") if isinstance(keyword, str) else keyword
         results = [j for j in results if title_matches(j["title"], terms)]
@@ -85,4 +104,4 @@ def jobs(guard, platform: str, slug: str, keyword: str | list[str] | None = None
         if include_description:
             j["description"] = desc[:6000]
     guard.log("parsed", f"{platform}/{slug}", total=total, matched=len(results))
-    return {"found": True, "total": total, "jobs": results}
+    return {"found": True, "total": total, "all_ids": all_ids, "jobs": results}
