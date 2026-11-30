@@ -229,11 +229,14 @@ class Guard:
         for site, policy in SITES.items():
             s = state.get(site, {})
             times = s.get("times", [])
+            until = s.get("cooldown_until")
             out[site] = {
                 "last_hour": sum(t > hour_ago for t in times),
                 "last_day": sum(t > day_ago for t in times),
                 "day_cap": self._day_cap(policy),
-                "cooldown_until": s.get("cooldown_until"),
+                # only a cooldown still running: the expired timestamp stays in the state file,
+                # and callers that test it for truth would otherwise stay "cooling down" forever
+                "cooldown_until": until if until and until > self.clock() else None,
             }
         return out
 

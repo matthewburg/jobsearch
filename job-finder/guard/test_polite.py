@@ -144,6 +144,18 @@ class TestPushback(unittest.TestCase):
         clock.t += 49 * 3600
         hit(g)  # allowed again after the cooldown
 
+    def test_status_drops_an_expired_cooldown(self):
+        # The collector reads status() to size the day's LinkedIn budget; an expired cooldown
+        # left in the state file once zeroed that budget for weeks.
+        g, clock = make_guard(self.tmp)
+        with g.permit(SEARCH) as site:
+            pass
+        with self.assertRaises(GuardRefused):
+            g.report(site, 429)
+        self.assertIsNotNone(g.status()["linkedin"]["cooldown_until"])
+        clock.t += 49 * 3600
+        self.assertIsNone(g.status()["linkedin"]["cooldown_until"])
+
     def test_captcha_text_triggers_cooldown(self):
         g, _ = make_guard(self.tmp)
         with g.permit(SEARCH) as site:
