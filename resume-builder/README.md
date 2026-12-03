@@ -43,6 +43,12 @@ Applicant tracking systems (Workday, Greenhouse, Lever, iCIMS, …) pull the tex
 
 **Check a PDF the way a parser sees it:** open it, select all, copy, and paste into a plain text editor. It should read top to bottom in the right order. (Claude does this check by extracting the text after each build.)
 
+## Several titles at one company
+
+Consecutive roles at the same company render as one block with each title and its dates. Two layouts:
+- **Per title (default):** each title has its own bullets.
+- **One shared list:** set `"sharedHighlights": true` on the first (most recent) role and leave the other roles' `highlights` empty. The titles stack as a progression, then the first role's `summary` and `highlights` follow as one list for the whole tenure. Use it when a recent title is short and the strongest results came earlier. `check.py` treats the shared list as covering every title, so rules scoped to one title (`"in"`) don't apply to it.
+
 ## Picking a style: the alignment step
 
 Before any tailoring, the person and Claude agree on the base resume once:

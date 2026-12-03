@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import sys
@@ -47,6 +48,10 @@ def save_resume(store, job_id: int, resume: dict, notes: str, summary: str = "")
 
 def render(store, job_id: int, folder: Path, summary: str = "") -> dict:
     """Re-render a draft folder after its resume.json was edited by hand, and record it."""
+    global resume_build, resume_check
+    # The MCP server runs for days; pick up builder and checker edits without a restart.
+    resume_check = importlib.reload(resume_check)
+    resume_build = importlib.reload(resume_build)
     resume = json.loads((folder / "resume.json").read_text(encoding="utf-8"))
     st = style()
     built = resume_build.build(resume, folder, [st])

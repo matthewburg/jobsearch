@@ -39,7 +39,9 @@ def blocks(resume: dict) -> list[tuple[str, str]]:
         return ""
     out = [("summary", text(resume.get("basics", {})))]
     for w in resume.get("work", []):
-        out.append((f"{w.get('name', '')} / {w.get('position', '')}", text(w)))
+        # A shared list spans every title at the company, so rules scoped to one title don't apply to it.
+        who = "all titles (shared list)" if w.get("sharedHighlights") else w.get("position", "")
+        out.append((f"{w.get('name', '')} / {who}", text(w)))
     for p in resume.get("projects", []):
         out.append((f"project {p.get('name', '')}", text(p)))
     for key in ("skills", "certificates", "education"):
@@ -51,6 +53,8 @@ STOP = set("""a an and the of to in on for with by at as from or is are was were
 these those who which into over under per than then their his her our your my we you he she they them
 not no but so if can will has have had do does did all any each every more most new one""".split())
 JOBS_DB = KIT / "job-finder" / "state" / "jobs.db"
+BUILDING = re.compile(r"\b(built|building|working versions?|prototyp\w*|proved|proving|hands-on)\b", re.I)
+BUILDING_MAX = 2  # building bullets per role before the page stops showing the rest of the job
 NEGATIVE = re.compile(r"\b(shrinking|downsized|downsizing|laid[- ]off|layoffs?|skeleton crew|after (the )?cuts)\b", re.I)
 
 
@@ -117,7 +121,18 @@ def style_warnings(resume: dict, folder: Path | None = None) -> list[str]:
         if g not in seen and allw.count(g) >= 4:
             seen.add(g)
             out.append(f"page: \"{' '.join(g)}\" appears {allw.count(g)} times. Vary it or cut the weaker uses.")
-    # 3. Negative signals: words that point the reader at layoffs or decline instead of the work.
+    # 3. Balance: a hands-on builder's resume drifts toward bullets about building. Postings for product
+    #    roles mostly ask for discovery, roadmap, launches, metrics, and partnership, so building is the
+    #    differentiator, not the whole page.
+    for w in resume.get("work", []):
+        hs = w.get("highlights", [])
+        n = sum(bool(BUILDING.search(h)) for h in hs)
+        if n > BUILDING_MAX:
+            who = "the shared list" if w.get("sharedHighlights") else w.get("position", "")
+            out.append(f"{w.get('name', '')} / {who}: {n} of {len(hs)} bullets are about building. Keep it to "
+                       f"{BUILDING_MAX} unless the posting is mainly about building; use the rest for what the posting "
+                       f"asks for (discovery, roadmap, launches, metrics, go-to-market, leadership).")
+    # 4. Negative signals: words that point the reader at layoffs or decline instead of the work.
     prose = " ".join([basics.get("summary", "")] + [t for w in resume.get("work", []) for t in [w.get("summary", ""), *w.get("highlights", [])]])
     for m in sorted(set(x.group(0).lower() for x in NEGATIVE.finditer(prose))):
         out.append(f"page: \"{m}\" points the reader at layoffs or decline. Describe the work and its result instead "

@@ -32,3 +32,5 @@ ul.plain { padding-left: 14pt; }
    - no opacity / transforms on text: it gets pulled out of reading order */
 .skills p, .certs p, .education p { margin-top: 2pt; }
 .role.lean { margin-top: 1pt; }
+.titles { margin-top: 2pt; break-after: avoid; }  /* shared list: the title progression stays with the first bullets */
+.titles .role-head { margin-top: 1pt; }

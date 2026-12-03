@@ -91,6 +91,22 @@ def render(data: dict, style: str) -> str:
                        f'<h3 class="company">{e(g["name"])}</h3><span class="where">'
                        + '<span class="sep"> · </span>'.join(where + [span(g["start"], g["end"])])
                        + "</span></div>")
+            if multi and g["roles"][0].get("sharedHighlights"):
+                # One list for the whole company: the titles stack as a progression, then a single set of
+                # bullets (the first role's summary and highlights) that any era can fill, strongest first.
+                out.append('<div class="titles">')
+                for r in g["roles"]:
+                    out.append(f'<div class="role-head"><h4 class="title">{e(r.get("position"))}</h4>'
+                               f'<span class="dates">{span(r.get("startDate"), r.get("endDate"))}</span></div>')
+                out.append("</div>")
+                first = g["roles"][0]
+                out.append('<div class="role shared">')
+                if first.get("summary"):
+                    out.append(f'<p class="role-summary">{e(first["summary"])}</p>')
+                if first.get("highlights"):
+                    out.append("<ul>" + "".join(f"<li>{e(h)}</li>" for h in first["highlights"]) + "</ul>")
+                out.append("</div></article>")
+                continue
             for r in g["roles"]:
                 lean = not r.get("highlights") and not r.get("summary")
                 dates = f'<span class="dates">{span(r.get("startDate"), r.get("endDate"))}</span>' if multi else ""
