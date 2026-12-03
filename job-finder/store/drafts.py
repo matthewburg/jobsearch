@@ -60,6 +60,10 @@ def render(store, job_id: int, folder: Path, summary: str = "") -> dict:
     out = {"path": rel, "html": f"{rel}/{st}.html", "pdf": f"{rel}/{st}.pdf" if built["pdf"] else None}
     # standing corrections from profile/resume-rules.json, plus the page limit: fix each, then save again
     warnings = resume_check.check(resume, folder)
+    notes = folder / "notes.md"
+    if notes.exists() and "## Review round" not in notes.read_text(encoding="utf-8"):
+        warnings.append("notes.md has no '## Review round': run the three-reviewer round (PLAYBOOK, \"Review before "
+                        "saving\") before the person sees this draft. A draft in the report is the draft they send.")
     if warnings:
         out["warnings"] = warnings
     return out

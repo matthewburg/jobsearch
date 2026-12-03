@@ -214,7 +214,7 @@ When the person marks a job **Interested**, they get a tailored resume draft to 
 3. **Revise once.** Take a finding only when it's true to the profile and doesn't break a rule. Reviewers can't see the person's history, so the hiring manager and recruiter will sometimes suggest claims that aren't true. Never add a fact a reviewer proposes unless the profile backs it. Save again and fix any warnings.
 4. **In `notes`, add `## Review round`**: a line or two per reviewer on what you took and what you didn't take, and why.
 
-Skip the round only for small revisions the person asks for in conversation ("swap these two bullets"). Run it again when a revision rewrites the summary or several bullets.
+**A draft in the report is the draft.** The person reads it, marks it final, and sends it; there is no separate "about to apply" step where a review could still happen. So the round runs before any draft is saved where the person can see it: every new draft, and every revision that rewrites the summary or several bullets, including batch changes Claude makes across many drafts (a new rule, format, or base bullet). Skip it only for small revisions the person asks for in conversation ("swap these two bullets"), and say so in the revision log. When `## Review round` is missing from `notes`, `resume_draft_save` warns.
 
 **`notes` (markdown), what the person reads first:**
 - `## What I emphasized` and `## What I cut or downplayed`: a few bullets each, with why.
