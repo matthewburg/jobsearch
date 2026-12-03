@@ -170,6 +170,8 @@ def check(resume: dict, folder: Path | None = None, rules: dict | None = None) -
 
 def main(argv=None) -> int:
     args = argv if argv is not None else sys.argv[1:]
+    if hasattr(sys.stdout, "reconfigure"):  # a Windows console is cp1252; rule text has characters like ≈
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     files = [Path(a) for a in args] or [KIT / "profile" / "resume.json", *sorted((KIT / "resumes").glob("*/resume.json"))]
     rules = load_rules()
     total = 0
