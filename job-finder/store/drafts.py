@@ -3,7 +3,8 @@
   resumes/<job id>-<company>-<title>/
     resume.json   the tailored content (JSON Resume), edited directly when revising
     notes.md      what was tailored and why, gaps to address, open questions, revision log
-    <style>.html / .pdf   rendered in the person's resume_style
+    <style>.html          rendered in the person's resume_style
+    <name>_resume.pdf     the same, named for the person (build.file_stem) so a downloaded copy says whose it is
 """
 
 from __future__ import annotations
@@ -54,10 +55,14 @@ def render(store, job_id: int, folder: Path, summary: str = "") -> dict:
     resume_build = importlib.reload(resume_build)
     resume = json.loads((folder / "resume.json").read_text(encoding="utf-8"))
     st = style()
-    built = resume_build.build(resume, folder, [st])
+    stem = resume_build.file_stem(resume)
+    built = resume_build.build(resume, folder, [st], pdf_stem=stem)
+    stale = folder / f"{st}.pdf"  # drafts used to be named after the style; that copy is now out of date
+    if built["pdf"] and stale.exists():
+        stale.unlink()
     rel = folder.relative_to(KIT).as_posix()
     store.save_document(job_id, "resume", rel, summary)
-    out = {"path": rel, "html": f"{rel}/{st}.html", "pdf": f"{rel}/{st}.pdf" if built["pdf"] else None}
+    out = {"path": rel, "html": f"{rel}/{st}.html", "pdf": f"{rel}/{stem}.pdf" if built["pdf"] else None}
     # standing corrections from profile/resume-rules.json, plus the page limit: fix each, then save again
     warnings = resume_check.check(resume, folder)
     notes = folder / "notes.md"
@@ -67,6 +72,17 @@ def render(store, job_id: int, folder: Path, summary: str = "") -> dict:
     if warnings:
         out["warnings"] = warnings
     return out
+
+
+def pdf_path(doc_path: str) -> str | None:
+    """The draft's PDF, relative to the kit: named for the person, or the older style-named copy
+    (drafts sent before 2026-12-09 keep the file that went out)."""
+    folder = KIT / doc_path
+    named = sorted(folder.glob("*_resume.pdf"))
+    if named:
+        return f"{doc_path}/{named[0].name}"
+    old = folder / f"{style()}.pdf"
+    return f"{doc_path}/{old.name}" if old.exists() else None
 
 
 def read(store, job_id: int) -> dict | None:

@@ -649,7 +649,7 @@ function showDialog(dlg) {
 }
 
 // ---------- resume draft viewer ----------
-const docFile = (d, ext) => `/files/${d.path}/${STYLE}.${ext}`;
+const docFile = (d, ext) => ext === "pdf" && d.pdf ? `/files/${d.pdf}` : `/files/${d.path}/${STYLE}.${ext}`;
 async function openResume(jobId, tab = "resume") {
   const j = jobs.find(x => x.id === jobId), d = resumeDoc(j);
   const dlg = $("sheet");
@@ -694,7 +694,7 @@ async function renderDocuments() {
     return `<div class="doc ${docState(d, j)}"><div><div class="t">${docBadge(d, j)} ${esc(d.title)} · ${esc(d.company)}</div>
       <div class="s">Updated ${when(d.updated)}${d.summary ? ` · ${esc(d.summary)}` : ""}</div></div>
       <div class="btns">${j ? `<button class="btn primary" data-doc="${j.id}" data-tab="resume">View</button><button class="btn" data-doc="${j.id}" data-tab="notes">What changed</button>` : ""}
-      <a class="btn" href="/files/${esc(d.path)}/${STYLE}.pdf" target="_blank" rel="noopener">PDF</a></div></div>`;
+      <a class="btn" href="${esc(docFile(d, "pdf"))}" target="_blank" rel="noopener">PDF</a></div></div>`;
   };
   const resumes = docs.documents.filter(d => d.kind === "resume");
   // A document follows its job: sent ones stay sent; otherwise a closed posting or a job you're

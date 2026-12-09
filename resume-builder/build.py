@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,13 @@ BROWSERS = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ]
+
+
+def file_stem(data: dict, kind: str = "resume") -> str:
+    """What a file the person sends is called: their name and what it is ("janedoe_resume"), so a
+    downloaded copy says whose it is. The style name ("modern") means nothing to an employer."""
+    name = re.sub(r"[^a-z0-9]", "", (data.get("basics", {}).get("name") or "").lower())
+    return f"{name}_{kind}" if name else kind
 
 
 def styles() -> list[str]:
@@ -227,16 +235,17 @@ def rule_warnings(data: dict, out: Path) -> list[str]:
     return check.check(data, out)
 
 
-def build(data: dict, out: Path, names: list[str], pdf: bool = True) -> dict:
+def build(data: dict, out: Path, names: list[str], pdf: bool = True, pdf_stem: str | None = None) -> dict:
     """Render `data` in each style into `out` (HTML, plus PDF when a browser is found).
-    Several styles also get a gallery page. Returns {"pdf": bool}."""
+    Several styles also get a gallery page. With one style, `pdf_stem` names the PDF (a draft the
+    person sends: see file_stem); the style gallery keeps style names. Returns {"pdf": bool}."""
     out.mkdir(parents=True, exist_ok=True)
     browser = find_browser() if pdf else None
     for n in names:
         page = out / f"{n}.html"
         page.write_text(render(data, n), encoding="utf-8")
         if browser:
-            to_pdf(page, out / f"{n}.pdf", browser)
+            to_pdf(page, out / f"{pdf_stem if pdf_stem and len(names) == 1 else n}.pdf", browser)
     if len(names) > 1:
         gallery(out, names, data.get("basics", {}).get("name", ""))
     return {"pdf": bool(browser)}

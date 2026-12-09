@@ -1,6 +1,6 @@
 """Render a cover letter (markdown) as a one-page PDF that matches its resume's style.
 
-The letter lives next to its resume as cover-letter.md:
+The letter lives next to its resume as cover-letter.md (the PDF is named for the person, e.g. janedoe_cover_letter.pdf):
   - first block (until the first blank line): the name and contact lines. They are
     replaced by the resume's own header (from resume.json in the same folder).
   - then the date, the greeting, the body paragraphs, and the sign-off, separated
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I drops the script's folder
-from build import THEMES, e, find_browser, to_pdf  # noqa: E402
+from build import THEMES, e, file_stem, find_browser, to_pdf  # noqa: E402
 
 COVER_CSS = """
 @page { size: Letter; margin: 0.75in 0.9in; }
@@ -78,7 +78,7 @@ def main() -> None:
     browser = find_browser()
     if not browser:
         sys.exit(f"No Chrome or Edge found. Open {page} and Print > Save as PDF.")
-    pdf = args.folder / "cover-letter.pdf"
+    pdf = args.folder / f"{file_stem(json.loads((args.folder / 'resume.json').read_text(encoding='utf-8')), 'cover_letter')}.pdf"
     to_pdf(page.resolve(), pdf.resolve(), browser)
     print(pdf)
 

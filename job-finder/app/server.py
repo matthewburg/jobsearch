@@ -86,7 +86,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, (ROOT / name).read_bytes(), ctype)
             store = Store(log=log)
             if url.path == "/api/jobs":
-                return self._json({"jobs": store.jobs(), "statuses": STATUSES})
+                jobs = store.jobs()
+                for j in jobs:
+                    for d in j.get("documents", []):
+                        if d.get("kind") == "resume":
+                            d["pdf"] = drafts.pdf_path(d["path"])
+                return self._json({"jobs": jobs, "statuses": STATUSES})
             if url.path == "/api/companies":
                 return self._json({"companies": store.companies()})
             if url.path == "/api/runs":
@@ -107,7 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/dashboard":
                 return self._json(store.dashboard(int(q.get("days", 14))))
             if url.path == "/api/documents":
-                return self._json({"documents": store.documents(), "style": drafts.style(),
+                documents = [{**d, "pdf": drafts.pdf_path(d["path"])} if d["kind"] == "resume" else d for d in store.documents()]
+                return self._json({"documents": documents, "style": drafts.style(),
                                    "base": {"data": "profile/resume.json",
                                             "html": f"resumes/styles/{drafts.style()}.html",
                                             "pdf": f"resumes/styles/{drafts.style()}.pdf"}})
