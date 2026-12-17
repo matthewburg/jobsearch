@@ -192,7 +192,7 @@ Only the report page needs this server; the collector, the review, and the MCP t
 | `jobs_incomplete` | Open jobs with gaps or a missing/stale company one-pager, marked jobs first, then by score |
 | `company_get` / `company_save` | Read or write a company one-pager (shown from the card's "Company one-pager" button) |
 | `drafts_pending` | Jobs marked Interested with no tailored resume yet: the resume-drafts task's starting point |
-| `resume_draft_save` / `resume_draft_get` / `resume_draft_render` | Write, read, or re-render a job's tailored resume draft (`resumes/<job>/`), shown in the app |
+| `resume_draft_save` / `resume_draft_get` / `resume_draft_render` | Write, read, or re-render a job's tailored resume draft (`resumes/<job>/`), shown in the app. Once the job is applied for or dismissed, its folder moves to `resumes/archive/` (and back if it's marked interested again), so `resumes/` holds only drafts in progress |
 | `setup_status` / `setup_mark` | Setup progress and schedules (the app's Setup page); mark a step only after verifying it |
 | `job_set_status` | Update the local tracker (never applies anywhere) |
 | `job_set_live` | Record that a posting is still open or closed (checked by hand or through a connector) |

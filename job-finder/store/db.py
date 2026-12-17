@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 from datetime import date, datetime, timedelta
@@ -24,6 +25,12 @@ from runlog import RunLog  # noqa: E402
 
 # JOB_FINDER_DB points a preview or test run at a copy, so its clicks never touch the real tracker.
 DB_PATH = Path(os.environ.get("JOB_FINDER_DB") or Path(__file__).resolve().parent.parent / "state" / "jobs.db")
+KIT = Path(__file__).resolve().parent.parent.parent  # document paths (resumes/...) are relative to this
+# Once a job is applied for (or further along) or dismissed, its draft folder moves to resumes/archive/, so
+# resumes/ holds only the drafts still being worked on. Marking it interested again brings the folder back.
+ARCHIVE = "resumes/archive"
+DONE_STATUSES = ("applied", "interviewing", "offer", "rejected", "ghosted", "dismissed")
+WORKING_STATUSES = ("interested", "applying")
 
 STATUSES = ("new", "reviewed", "interested", "applying", "applied", "interviewing",
             "offer", "rejected", "ghosted", "dismissed")
@@ -181,7 +188,8 @@ def stable_id(source_id, company: str | None = None, title: str | None = None) -
 
 
 class Store:
-    def __init__(self, path: Path = DB_PATH, log=None):
+    def __init__(self, path: Path = DB_PATH, log=None, kit: Path = KIT):
+        self.kit = Path(kit)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
@@ -416,6 +424,10 @@ class Store:
                 self._event(job_id, "document", "documents marked sent with the application")
         self.db.commit()
         self.log("status", f"job {job_id} -> {status}", job_id=job_id, note=note)
+        if status in DONE_STATUSES:
+            self.archive_applied(job_id)
+        elif status in WORKING_STATUSES:
+            self.unarchive(job_id)
 
     def set_apply_info(self, job_id: int, info: dict) -> None:
         """How to apply (collectors/apply.py, or notes Claude adds after reading the form)."""
@@ -479,6 +491,39 @@ class Store:
             raise KeyError(f"job {job_id} has no {kind}")
         self._event(job_id, "document", f"{kind.replace('_', ' ')} marked {status}")
         self.db.commit()
+
+    def archive_applied(self, job_id: int | None = None) -> list[str]:
+        """Move the draft folders of jobs applied for (or further along) or dismissed into resumes/archive/ and record
+        the new path. All such jobs when job_id is None. A folder that isn't there is left alone, and a
+        folder shared by two postings for one seat moves once. Returns the folders moved."""
+        q = ("SELECT d.job_id, d.path FROM documents d JOIN jobs j ON j.id = d.job_id WHERE j.status IN (%s) "
+             "AND d.path LIKE 'resumes/%%' AND d.path NOT LIKE ?" % ",".join("?" * len(DONE_STATUSES)))
+        args = [*DONE_STATUSES, ARCHIVE + "/%"]
+        if job_id is not None:
+            q += " AND d.job_id = ?"
+            args.append(job_id)
+        paths = sorted({r["path"] for r in self.db.execute(q, args)})
+        return [new for old in paths if (new := self._move_folder(old, f"{ARCHIVE}/{Path(old).name}", "archived"))]
+
+    def unarchive(self, job_id: int) -> list[str]:
+        """A job back to interested or applying: its archived draft folder returns to resumes/."""
+        paths = sorted({r["path"] for r in self.db.execute(
+            "SELECT path FROM documents WHERE job_id=? AND path LIKE ?", (job_id, ARCHIVE + "/%"))})
+        return [new for old in paths if (new := self._move_folder(old, f"resumes/{Path(old).name}", "moved back"))]
+
+    def _move_folder(self, old: str, new: str, verb: str) -> str | None:
+        src, dst = self.kit / old, self.kit / new
+        if not src.is_dir() or dst.exists():
+            return None
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        now = datetime.now().isoformat(timespec="seconds")
+        for r in self.db.execute("SELECT job_id FROM documents WHERE path=?", (old,)).fetchall():
+            self._event(r["job_id"], "document", f"draft folder {verb}: {new}")
+        self.db.execute("UPDATE documents SET path=?, updated=? WHERE path=?", (new, now, old))
+        self.db.commit()
+        self.log("document", f"{verb} {old} -> {new}")
+        return new
 
     def documents(self) -> list[dict]:
         return [dict(r) for r in self.db.execute(

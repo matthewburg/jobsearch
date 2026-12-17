@@ -86,6 +86,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, (ROOT / name).read_bytes(), ctype)
             store = Store(log=log)
             if url.path == "/api/jobs":
+                # Applied and dismissed jobs' drafts belong in resumes/archive/. set_status moves them, but a long-running
+                # process on older code (the MCP server) may not have: tidy up on every load. Cheap when done.
+                store.archive_applied()
                 jobs = store.jobs()
                 for j in jobs:
                     for d in j.get("documents", []):

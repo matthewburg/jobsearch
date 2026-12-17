@@ -25,7 +25,8 @@ def card(sid, title="Director of Product", company="Acme", source="linkedin"):
 
 class SeenTests(unittest.TestCase):
     def setUp(self):
-        self.s = Store(Path(tempfile.mkdtemp()) / "jobs.db", log=null_log)
+        tmp = Path(tempfile.mkdtemp())
+        self.s = Store(tmp / "jobs.db", log=null_log, kit=tmp)  # never touch the real resumes/
 
     def test_first_time_new_second_time_seen(self):
         first = self.s.check_seen([card("1")])[0]
@@ -75,7 +76,8 @@ class SeenTests(unittest.TestCase):
 
 class CompletenessTests(unittest.TestCase):
     def setUp(self):
-        self.s = Store(Path(tempfile.mkdtemp()) / "jobs.db", log=null_log)
+        tmp = Path(tempfile.mkdtemp())
+        self.s = Store(tmp / "jobs.db", log=null_log, kit=tmp)  # never touch the real resumes/
 
     def save(self, **kw):
         return self.s.upsert({"title": "Group PM", "company": "Acme", **kw})[0]
@@ -123,7 +125,8 @@ class CompletenessTests(unittest.TestCase):
 
 class DraftsAndAuditTests(unittest.TestCase):
     def setUp(self):
-        self.s = Store(Path(tempfile.mkdtemp()) / "jobs.db", log=null_log)
+        tmp = Path(tempfile.mkdtemp())
+        self.s = Store(tmp / "jobs.db", log=null_log, kit=tmp)  # never touch the real resumes/
 
     def test_interested_jobs_without_a_resume_are_pending(self):
         a = self.s.upsert({"title": "PM", "company": "Acme"})[0]
@@ -142,6 +145,36 @@ class DraftsAndAuditTests(unittest.TestCase):
         self.assertEqual(self.s.documents()[0]["status"], "final")
         self.s.set_status(a, "applied")  # applying archives what went out with it
         self.assertEqual(self.s.documents()[0]["status"], "sent")
+
+    def test_applying_moves_the_draft_folder_to_the_archive(self):
+        kit = Path(tempfile.mkdtemp())
+        s = Store(kit / "jobs.db", log=null_log, kit=kit)
+        a = s.upsert({"title": "PM", "company": "Acme"})[0]
+        b = s.upsert({"title": "Staff PM", "company": "Acme"})[0]  # same seat posted twice, one folder
+        c = s.upsert({"title": "PM", "company": "Globex"})[0]
+        (kit / "resumes/1-acme-pm").mkdir(parents=True)
+        (kit / "resumes/1-acme-pm/resume.json").write_text("{}")
+        (kit / "resumes/3-globex-pm").mkdir(parents=True)
+        for j, f in ((a, "resumes/1-acme-pm"), (b, "resumes/1-acme-pm"), (c, "resumes/3-globex-pm")):
+            s.set_status(j, "interested")
+            s.save_document(j, "resume", f)
+        s.set_status(a, "applied")
+        self.assertTrue((kit / "resumes/archive/1-acme-pm/resume.json").exists())
+        self.assertFalse((kit / "resumes/1-acme-pm").exists())
+        paths = {d["job_id"]: d["path"] for d in s.documents()}
+        self.assertEqual(paths[a], "resumes/archive/1-acme-pm")
+        self.assertEqual(paths[b], "resumes/archive/1-acme-pm")  # the shared folder's other posting follows it
+        self.assertEqual(paths[c], "resumes/3-globex-pm")  # still being worked on: stays put
+        s.set_status(b, "applied")  # already archived: nothing to do
+        self.assertEqual(s.archive_applied(), [])
+        s.set_status(c, "dismissed")  # dismissed: archived too
+        self.assertEqual({d["job_id"]: d["path"] for d in s.documents()}[c], "resumes/archive/3-globex-pm")
+        s.set_status(c, "interested")  # changed their mind: the draft comes back
+        self.assertEqual({d["job_id"]: d["path"] for d in s.documents()}[c], "resumes/3-globex-pm")
+        self.assertTrue((kit / "resumes/3-globex-pm").is_dir())
+        s.save_document(c, "resume", "resumes/9-gone")  # a folder that isn't there is left alone
+        s.set_status(c, "applied")
+        self.assertEqual({d["job_id"]: d["path"] for d in s.documents()}[c], "resumes/9-gone")
 
     def test_closed_postings_are_not_drafted_and_their_drafts_say_so(self):
         a = self.s.upsert({"title": "PM", "company": "Acme"})[0]

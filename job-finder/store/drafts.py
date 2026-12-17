@@ -5,6 +5,8 @@
     notes.md      what was tailored and why, gaps to address, open questions, revision log
     <style>.html          rendered in the person's resume_style
     <name>_resume.pdf     the same, named for the person (build.file_stem) so a downloaded copy says whose it is
+
+Once the job is applied for or dismissed, the store moves the folder to resumes/archive/ (Store.archive_applied).
 """
 
 from __future__ import annotations
